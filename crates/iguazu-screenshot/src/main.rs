@@ -45,7 +45,7 @@ fn main() {
     let pool = Arc::new(iguazu::storage::Pool::new(executor.clone(), 16 * 1024 * 1024));
     let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
 
-    let (mut entity, task) = match block_on(cli.import.import(IMPORTERS, pool.clone())) {
+    let (mut entity, task) = match block_on(cli.import.import(IMPORTERS, &storage, pool.clone())) {
         Ok(i) => i,
         Err(e) => {
             eprintln!("Failed to import: {e}");

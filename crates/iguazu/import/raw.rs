@@ -7,7 +7,7 @@ use regex::Regex;
 use crate::{ElementSize, cow_strs};
 use crate::config::{Configurable, OptionDescription, format_rate, parse_optional, parse_rate};
 use crate::schema::{EntityStream, Field};
-use crate::{io::ReadableFile, schema::{EntitySchema, attribute}, storage::{Pool, RawFileOpts, RawFileStream}, send::BoxFuture};
+use crate::{io::ReadableFile, schema::{EntitySchema, attribute}, storage::{Pool, RawFileOpts, RawFileStream, Storage}, send::BoxFuture};
 
 use super::{ImportError, Importer};
 
@@ -216,7 +216,7 @@ impl Importer for RawImporter {
         Box::pin(future::ready(self.schema()))
     }
 
-    fn import(&self, schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let file = self.file.clone();
         let opts = self.opts.clone();
         let schema = if let Some(s) = schema { Ok(s) } else { self.schema() };

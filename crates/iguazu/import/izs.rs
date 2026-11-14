@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_executor::Task;
 
-use crate::{config::Configurable, import::{ImportError, Importer}, io::ReadableFile, schema::{EntitySchema, EntityStream}, storage::{Pool}, izs::IzsFile, send::BoxFuture};
+use crate::{config::Configurable, import::{ImportError, Importer}, io::ReadableFile, schema::{EntitySchema, EntityStream}, storage::{Pool, Storage}, izs::IzsFile, send::BoxFuture};
 
 /// Importer for the native Iguazu `izs` format.
 pub struct IzsImporter {
@@ -24,7 +24,7 @@ impl Importer for IzsImporter {
         })
     }
 
-    fn import(&self, _schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, _schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let file = self.file.clone();
         Box::pin(async move {
             let task = pool.executor.spawn(async move { Ok(()) });

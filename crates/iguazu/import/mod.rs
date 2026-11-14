@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_executor::Task;
 use thiserror::Error;
 
-use crate::{config::Configurable, io::{IoError, ReadableFile}, schema::{EntitySchema, EntityStream}, storage::Pool, send::{NonWasmSend, BoxFuture}};
+use crate::{config::Configurable, io::{IoError, ReadableFile}, schema::{EntitySchema, EntityStream}, send::{BoxFuture, NonWasmSend}, storage::{Pool, Storage}};
 
 #[cfg(feature = "csv")]
 mod column_parser;
@@ -60,7 +60,7 @@ pub trait Importer: Configurable + NonWasmSend {
     /// providing the [`EntityStream`] and a second future that resolves once
     /// the entire import is complete. Depending on the format, that may be
     /// immediately ready or may require reading and parsing the file.
-    fn import(&self, schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>>;
+    fn import(&self, schema: Option<EntitySchema>, storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>>;
 
     /// The wrapped file
     fn file(&self) -> &Arc<dyn ReadableFile>;

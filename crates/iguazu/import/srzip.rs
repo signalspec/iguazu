@@ -7,7 +7,7 @@ use crate::ElementSize;
 use crate::schema::{Entity, EntityStream, Field, FieldKind, Ignored, attribute};
 use crate::storage::srzip::SrZipStream;
 use crate::stream::Stream;
-use crate::{io::{ReadableFile, zip::{load_zip_file, ZipEntry}}, schema::EntitySchema, storage::Pool, send::BoxFuture};
+use crate::{io::{ReadableFile, zip::{load_zip_file, ZipEntry}}, schema::EntitySchema, storage::{Pool, Storage}, send::BoxFuture};
 
 use crate::config::Configurable;
 use super::{ImportError, Importer};
@@ -34,7 +34,7 @@ impl Importer for SrZipImporter {
         })
     }
 
-    fn import(&self, _schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, _schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let file = self.file.clone();
         Box::pin(async move {
             let (mut zip_entries, metadata) = load_metadata(file).await?;
@@ -263,7 +263,7 @@ mod tests {
     use futures_lite::future::block_on;
     use crate::io::FsFile;
     use crate::import::Importer;
-    use crate::storage::Pool;
+    use crate::storage::{MemoryStorage, Pool, Storage};
     use crate::schema::{Entity, FieldKind};
     use crate::schema::attribute::core::TIME_RATE;
 
@@ -296,7 +296,8 @@ mod tests {
         // Test `import`
         let executor = Arc::new(crate::send::Executor::new());
         let pool = Arc::new(Pool::new(executor.clone(), 8 * 1024 * 1024));
-        let (entity, completion) = block_on(importer.import(None, pool)).expect("failed to import");
+        let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
+        let (entity, completion) = block_on(importer.import(None, &storage, pool)).expect("failed to import");
         block_on(executor.run(completion)).expect("import completion failed");
 
         let data = check_schema(entity);
@@ -329,7 +330,8 @@ mod tests {
 
         let executor = Arc::new(crate::send::Executor::new());
         let pool = Arc::new(Pool::new(executor.clone(), 8 * 1024 * 1024));
-        let (entity, completion) = block_on(importer.import(None, pool)).expect("failed to import");
+        let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
+        let (entity, completion) = block_on(importer.import(None, &storage, pool)).expect("failed to import");
         block_on(executor.run(completion)).expect("import completion failed");
 
         let Entity::Data { ref field, data, .. } = entity else {
@@ -364,7 +366,8 @@ mod tests {
 
         let executor = Arc::new(crate::send::Executor::new());
         let pool = Arc::new(Pool::new(executor.clone(), 8 * 1024 * 1024));
-        let (entity, completion) = block_on(importer.import(None, pool)).expect("failed to import");
+        let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
+        let (entity, completion) = block_on(importer.import(None, &storage, pool)).expect("failed to import");
         block_on(executor.run(completion)).expect("import completion failed");
 
         let ch1 = entity.child("CH1").unwrap();

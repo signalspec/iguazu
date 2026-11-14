@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_executor::Task;
 
-use crate::{io::ReadableFile, schema::{Entity, EntitySchema, EntityStream, json_virtual::{InlineData, StreamRef}}, storage::{ RawFileOpts, RawFileStream, MemoryStream, Pool }, stream::ArcStream, summary::StoredSummaryMap, send::BoxFuture};
+use crate::{io::ReadableFile, schema::{Entity, EntitySchema, EntityStream, json_virtual::{InlineData, StreamRef}}, storage::{ RawFileOpts, RawFileStream, MemoryStream, Pool, Storage }, stream::ArcStream, summary::StoredSummaryMap, send::BoxFuture};
 
 use crate::config::Configurable;
 use super::{ImportError, Importer};
@@ -27,7 +27,7 @@ impl Importer for VirtualImporter {
         })
     }
 
-    fn import(&self, _schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, _schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let file = self.file.clone();
         Box::pin(async move {
             let schema = load(file.clone()).await?;

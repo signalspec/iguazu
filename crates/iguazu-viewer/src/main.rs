@@ -316,7 +316,7 @@ impl App {
     fn import(&mut self, importer: Box<dyn Importer>, schema: Option<EntitySchema>) {
         let pool = self.vctx.pool().clone();
         let storage = self.vctx.default_storage().clone();
-        let import_fut = importer.import(schema, pool.clone());
+        let import_fut = importer.import(schema, &storage, pool.clone());
         let task = self.vctx.spawn(async move {
             let (mut entity, completion) = import_fut.await?;
             completion.detach();

@@ -24,7 +24,7 @@ pub fn main(args: &Cli) -> Result<(), String> {
     let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
 
     block_on(executor.run(async {
-        let (mut entity, import_completion) = args.import.import(IMPORTERS, pool).await?;
+        let (mut entity, import_completion) = args.import.import(IMPORTERS, &storage, pool).await?;
         let import_task = executor.spawn(import_completion);
 
         let summary_task = if args.build_summary {

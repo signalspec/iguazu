@@ -4,7 +4,7 @@ use std::{path::{Path, PathBuf}, sync::Arc};
 use async_executor::{Executor, Task};
 use clap::Args;
 
-use crate::{export::ExportFormat, import::{ImportError, ImportFormat, ImportFormats, Importer}, io::{FsFile, FsWritableFile, IoError, ReadableFile, StdinFile}, schema::{EntitySchema, EntityStream}, storage::Pool};
+use crate::{export::ExportFormat, import::{ImportError, ImportFormat, ImportFormats, Importer}, io::{FsFile, FsWritableFile, IoError, ReadableFile, StdinFile}, schema::{EntitySchema, EntityStream}, storage::{Pool, Storage}};
 
 #[derive(Args, Clone, Debug)]
 #[group(requires = "filename")] // Allow `ImportOpts` to be optional (https://github.com/clap-rs/clap/issues/5092#issuecomment-1703980717)
@@ -137,11 +137,11 @@ impl ImportOpts {
     /// Run the import.
     ///
     /// Returns the imported entity, as well as a future that completes when the import is fully done.
-    pub async fn import(&self, importers: ImportFormats<'_>, pool: Arc<Pool>) -> Result<(EntityStream, Task<Result<(), ImportError>>), String> {
+    pub async fn import(&self, importers: ImportFormats<'_>, storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> Result<(EntityStream, Task<Result<(), ImportError>>), String> {
         let importer = self.importer(importers).await?;
         let schema = self.specified_schema().await?;
 
-        let (mut entity, completion) = importer.import(schema, pool).await
+        let (mut entity, completion) = importer.import(schema, storage, pool).await
             .map_err(|e| format!("Failed to import {}: {}", self.filename.display(), e))?;
 
         if let Some(ref entity_path) = self.entity {

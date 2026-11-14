@@ -10,7 +10,7 @@ use async_executor::Task;
 use crate::cow_strs;
 use crate::io::IoError;
 use crate::schema::{Entity, EntityStream, attribute};
-use crate::storage::Pool;
+use crate::storage::{Pool, Storage};
 use crate::{io::ReadableFile, schema::EntitySchema, send::{BoxFuture, SendAsyncBufRead}};
 use crate::config::{Configurable, OptionDescription};
 use super::{ImportError, Importer, column_parser::{ ColumnParser, TypeInfer }};
@@ -305,7 +305,7 @@ impl Importer for CsvImporter {
         })
     }
 
-    fn import(&self, schema: Option<EntitySchema>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let importer = self.clone();
         Box::pin(async move{
             let schema = if let Some(schema) = schema {
