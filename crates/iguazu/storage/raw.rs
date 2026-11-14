@@ -6,9 +6,7 @@ use once_array::OnceArray;
 use url::Url;
 
 use crate::{ElementSize,
-    import::ImportError,
     io::{IoError, ReadableFile, Endian},
-    schema::{EntitySchema, EntityStream},
     send::{BoxFuture, NonWasmSend, SendAsyncBufRead, SendAsyncRead},
     stream::{BlockDesc, IterState, Stream, StreamIter, StreamState},
     storage::{ Pool, block::BlockCache },
@@ -78,14 +76,6 @@ impl RawFileStream {
         self.opts.endian
     }
 
-    pub async fn entity(file: Arc<dyn ReadableFile>, pool: Arc<Pool>, schema: EntitySchema, opts: RawFileOpts) -> Result<EntityStream, ImportError> {
-        let (_field, _stride) = schema.single_stream()
-            .ok_or_else(|| ImportError::SchemaMismatch("FlatFileStream requires a single stream".into()))?;
-
-        let stream = Self::new(file, pool, opts).await.map_err(ImportError::Io)?;
-        Ok(schema.wrap_single(Arc::new(stream)).unwrap())
-    }
-
     fn load_block_uncached(&self, block: u64) -> impl Future<Output = Result<Arc<OnceArray<u8>>, IoError>> + NonWasmSend + 'static {
         log::debug!("Loading block {block} of {}", self.file.filename());
         let offset = block.saturating_mul(self.opts.block_desc.size() as u64);
@@ -135,7 +125,7 @@ impl Stream for RawFileStream {
     }
 }
 
-struct FileStreamIter {
+pub struct FileStreamIter {
     file: EcoString,
     block_desc: BlockDesc,
     endian: Endian,
@@ -170,14 +160,13 @@ impl FutureOutput {
 }
 
 impl FileStreamIter {
-    fn from_file(file: Arc<dyn ReadableFile>, opts: RawFileOpts) -> FileStreamIter {
+    pub fn from_file(file: Arc<dyn ReadableFile>, opts: RawFileOpts) -> FileStreamIter {
         let size = opts.count.map(|c| opts.block_desc.element_size.bytes_from_elements_u64(c));
         let reader_future = file.clone().stream(opts.offset, size);
         FileStreamIter::new(file.describe(), FutureOutput::Future(Box::pin(reader_future)), opts.block_desc, opts.endian)
     }
 
-    #[cfg(test)]
-    fn from_reader(name: EcoString, reader: Pin<Box<dyn SendAsyncRead>>, block_desc: BlockDesc, endian: Endian) -> FileStreamIter {
+    pub fn from_reader(name: EcoString, reader: Pin<Box<dyn SendAsyncRead>>, block_desc: BlockDesc, endian: Endian) -> FileStreamIter {
         FileStreamIter::new(name, FutureOutput::Reader(Ok(reader)), block_desc, endian)
     }
 

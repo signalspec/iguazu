@@ -4,10 +4,12 @@ use std::future;
 use async_executor::Task;
 use regex::Regex;
 
+use crate::storage::RawFileIter;
+use crate::stream::ArcStream;
 use crate::{ElementSize, cow_strs};
 use crate::config::{Configurable, OptionDescription, format_rate, parse_optional, parse_rate};
 use crate::schema::{EntityStream, Field};
-use crate::{io::ReadableFile, schema::{EntitySchema, attribute}, storage::{Pool, RawFileOpts, RawFileStream, Storage}, send::BoxFuture};
+use crate::{io::{Compression, ReadableFile}, schema::{EntitySchema, attribute}, send::BoxFuture, storage::{Pool, RawFileOpts, RawFileStream, Storage}};
 
 use super::{ImportError, Importer};
 
@@ -16,6 +18,7 @@ use super::{ImportError, Importer};
 #[derive(Clone)]
 pub struct RawImporter {
     pub file: Arc<dyn ReadableFile>,
+    pub compression: Option<Compression>,
     pub dtype: DataType,
     pub attributes: Attributes,
     pub opts: RawFileOpts,
@@ -89,6 +92,7 @@ impl RawImporter {
     pub fn new(file: Arc<dyn ReadableFile>, element: ElementSize, dtype: DataType) -> Self {
         Self {
             file,
+            compression: None,
             dtype,
             attributes: Attributes::default(),
             opts: RawFileOpts::new(element),
@@ -96,7 +100,8 @@ impl RawImporter {
     }
 
     pub fn for_file(file: Arc<dyn ReadableFile>) -> Self {
-        let (element_size, dtype) = match file.filename().rsplit('.').next().unwrap_or("") {
+        let (rest_of_filename, compression) = Compression::from_file_extension(file.filename());
+        let (element_size, dtype) = match rest_of_filename.rsplit('.').next().unwrap_or("") {
             "logic8" => (ElementSize::U8, DataType::Logic),
             "f32" => (ElementSize::U32, DataType::Real(ScalarType::Float)),
             "cf32" | "cfile" => (ElementSize::U32, DataType::Complex(ScalarType::Float)),
@@ -118,8 +123,8 @@ impl RawImporter {
             "cs64" => (ElementSize::U64, DataType::Complex(ScalarType::Signed)),
             _ => (ElementSize::U8, DataType::Binary),
         };
-        let attributes = Attributes::from_file_name(file.filename(), jiff::tz::TimeZone::system());
-        Self { file, dtype, attributes, opts: RawFileOpts::new(element_size) }
+        let attributes = Attributes::from_file_name(rest_of_filename, jiff::tz::TimeZone::system());
+        Self { file, compression, dtype, attributes, opts: RawFileOpts::new(element_size) }
     }
 
     pub fn schema(&self) -> Result<EntitySchema, ImportError> {
@@ -153,6 +158,10 @@ impl Configurable for RawImporter {
                 description: "Center frequency",
             },
             OptionDescription {
+                name: "compression",
+                description: "Compression algorithm",
+            },
+            OptionDescription {
                 name: "offset",
                 description: "Byte offset in the file where the data starts.",
             },
@@ -175,6 +184,7 @@ impl Configurable for RawImporter {
         match option {
             "bits" => self.opts.block_desc.element_size = ElementSize::from_bits_exact(value.parse().map_err(|_| "Invalid integer")?).ok_or_else(|| "Unsupported element size")?,
             "dtype" => self.dtype = DataType::from_str(value).ok_or_else(|| "Unsupported data type")?,
+            "compression" => self.compression = parse_optional(|value| value.parse().map_err(|_| "Invalid compression".into()), value)?,
             "offset" => self.opts.offset = value.parse().map_err(|_| "Invalid integer")?,
             "count" => self.opts.count = if value.is_empty() { None } else { Some(value.parse().map_err(|_| "Invalid integer")?) },
             "endian" => self.opts.endian = value.parse().map_err(|_| "Invalid endianness")?,
@@ -190,6 +200,7 @@ impl Configurable for RawImporter {
         Some(match option {
             "bits" => self.opts.block_desc.element_size.bits().to_string(),
             "dtype" => self.dtype.to_str().to_owned(),
+            "compression" => self.compression.as_ref().map_or_else(|| "".into(), |c| c.to_string()),
             "offset" => self.opts.offset.to_string(),
             "count" => self.opts.count.map_or_else(|| "".into(), |c| c.to_string()),
             "endian" => self.opts.endian.to_string(),
@@ -205,6 +216,7 @@ impl Configurable for RawImporter {
             "bits" => cow_strs!["8", "16", "32", "64"],
             "dtype" => cow_strs!["binary", "logic", "unsigned", "signed", "float", "complex_unsigned", "complex_signed", "complex_float"],
             "endian" => cow_strs!["little", "big"],
+            "compression" => Compression::suggestions(),
             _ => (&[]).into()
         }
     }
@@ -215,15 +227,35 @@ impl Importer for RawImporter {
         Box::pin(future::ready(self.schema()))
     }
 
-    fn import(&self, schema: Option<EntitySchema>, _storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
+    fn import(&self, schema: Option<EntitySchema>, storage: &Arc<dyn Storage>, pool: Arc<Pool>) -> BoxFuture<'static, Result<(EntityStream, Task<Result<(), ImportError>>), ImportError>> {
         let file = self.file.clone();
         let opts = self.opts.clone();
+        let compression = self.compression;
         let schema = if let Some(s) = schema { Ok(s) } else { self.schema() };
+        let storage = storage.clone();
 
         Box::pin(async move {
             let schema = schema?;
-            let task = pool.executor.spawn(async move { Ok(()) });
-            let entity = RawFileStream::entity(file, pool, schema, opts).await?;
+            let (_field, _stride) = schema.single_stream()
+                    .ok_or_else(|| ImportError::SchemaMismatch("FlatFileStream requires a single stream".into()))?;
+
+            let (stream, task) = if let Some(compression) = compression {
+                let filename = file.filename().into();
+                let compressed = file.stream(0, None).await?;
+                let decompressed = compression.decompress(compressed).map_err(|e| ImportError::UnsupportedFile(e.to_string()))?;
+                let element_iter = RawFileIter::from_reader(filename, decompressed, opts.block_desc, opts.endian);
+
+                let (stream, fut) = storage.copy_stream(element_iter);
+                (stream, pool.executor.spawn(async { Ok(fut.await?) }))
+            } else {
+                let task = pool.executor.spawn(async move { Ok(()) });
+                let stream = RawFileStream::new(file, pool, opts).await.map_err(ImportError::Io)?;
+                (Arc::new(stream) as ArcStream, task)
+            };
+
+            let entity = schema.wrap_single(stream)
+                .ok_or_else(|| ImportError::SchemaMismatch("FlatFileStream requires a single stream".into()))?;
+
             Ok((entity, task))
         })
     }
@@ -297,4 +329,60 @@ fn test_infer_attributes_from_name() {
         sample_rate: Some(1000000.0),
         epoch: Some("2026-11-07T14:30:35.456+01:00".parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::unknown()))
     });
+}
+
+#[test]
+fn test_import_u16() {
+    use bytemuck::cast_slice;
+    use async_executor::Executor;
+    use futures_lite::future::block_on;
+    use crate::schema::FieldKind;
+    use crate::storage::MemoryStorage;
+
+    let file = Arc::new(cast_slice::<u16, u8>(&[1000, 2000, 3000, 4000, 5000]).to_vec());
+    let importer = RawImporter::new(file, ElementSize::U16, DataType::Real(ScalarType::Unsigned));
+
+    let schema = block_on(importer.load_schema()).unwrap();
+    assert!(matches!(schema, crate::schema::Entity::Data { field: Field { kind: FieldKind::Int { bits: 16, .. }, .. }, .. }));
+
+    let storage = Arc::new(MemoryStorage) as Arc<dyn Storage + 'static>;
+    let executor = Arc::new(Executor::new());
+    let pool = Arc::new(Pool::new(executor.clone(), 0));
+    let (entity, completion) = block_on(importer.import(None, &storage, pool)).unwrap();
+    block_on(executor.run(completion)).unwrap();
+
+    let mut data = entity.data().unwrap().clone().iter();
+    assert_eq!(cast_slice::<u8, u16>(&block_on(data.read_to_vec(10)).unwrap()), &[1000, 2000, 3000, 4000, 5000]);
+}
+
+#[test]
+fn test_import_f32_zstd() {
+    use bytemuck::cast_slice;
+    use async_executor::Executor;
+    use async_compression::futures::write::ZstdEncoder;
+    use futures_lite::{future::block_on, io::AsyncWriteExt};
+    use crate::storage::MemoryStorage;
+
+    let file = block_on(async {
+        let mut buf = Vec::new();
+        let mut zstd = ZstdEncoder::new(&mut buf);
+        zstd.write_all(cast_slice::<f32, u8>(&[1.5, -2.25, 3.125, 4.0, 5.5])).await.unwrap();
+        zstd.close().await.unwrap();
+        Arc::new(buf)
+    });
+
+    let mut importer = RawImporter::new(file, ElementSize::U32, DataType::Real(ScalarType::Float));
+    importer.set("compression", "zstd").unwrap();
+    importer.set("sample_rate", "1000").unwrap();
+
+    let storage = Arc::new(MemoryStorage) as Arc<dyn Storage + 'static>;
+    let executor = Arc::new(Executor::new());
+    let pool = Arc::new(Pool::new(executor.clone(), 0));
+    let (entity, completion) = block_on(importer.import(None, &storage, pool)).unwrap();
+    block_on(executor.run(completion)).unwrap();
+
+    assert_eq!(entity.attribute(attribute::core::TIME_RATE), Some(1000.0));
+
+    let mut data = entity.data().unwrap().clone().iter();
+    assert_eq!(cast_slice::<u8, f32>(&block_on(data.read_to_vec(10)).unwrap()), &[1.5, -2.25, 3.125, 4.0, 5.5]);
 }

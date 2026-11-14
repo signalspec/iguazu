@@ -25,6 +25,10 @@ pub use url::{RelativePath, BadRelativePath};
 mod endian;
 pub use endian::Endian;
 
+mod compression;
+pub use compression::Compression;
+pub(crate) use compression::compressed_extensions;
+
 #[cfg(feature = "srzip")]
 pub(crate) mod zip;
 

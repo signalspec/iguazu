@@ -4,7 +4,13 @@ use std::sync::Arc;
 use async_executor::Task;
 use thiserror::Error;
 
-use crate::{config::Configurable, io::{IoError, ReadableFile}, schema::{EntitySchema, EntityStream}, send::{BoxFuture, NonWasmSend}, storage::{Pool, Storage}};
+use crate::{
+    config::Configurable,
+    io::{IoError, ReadableFile, compressed_extensions},
+    schema::{EntitySchema, EntityStream},
+    send::{BoxFuture, NonWasmSend},
+    storage::{Pool, Storage},
+};
 
 #[cfg(feature = "csv")]
 mod column_parser;
@@ -37,6 +43,9 @@ pub enum ImportError {
 
     #[error("Schema mismatch: {0}")]
     SchemaMismatch(String),
+
+    #[error("Unsupported file: {0}")]
+    UnsupportedFile(String),
 
     #[error("File is malformed: {0}")]
     InvalidFile(String),
@@ -141,7 +150,7 @@ pub const IZS: ImportFormat = ImportFormat {
 pub const RAW: ImportFormat = ImportFormat {
     name: "raw",
     description: "Raw binary",
-    extensions: &[".bin", ".logic8",
+    extensions: &compressed_extensions![".bin", ".logic8",
         ".f32", ".cf32", "cfile",
         ".u8", ".u16", ".u32", ".u64",
         ".s8", ".s16", ".s32", ".s64",
