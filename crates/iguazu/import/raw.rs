@@ -91,7 +91,7 @@ impl RawImporter {
             file,
             dtype,
             attributes: Attributes::default(),
-            opts: RawFileOpts { element_size: element, ..RawFileOpts::default() },
+            opts: RawFileOpts::new(element),
         }
     }
 
@@ -119,13 +119,12 @@ impl RawImporter {
             _ => (ElementSize::U8, DataType::Binary),
         };
         let attributes = Attributes::from_file_name(file.filename(), jiff::tz::TimeZone::system());
-        let opts = RawFileOpts { element_size, ..RawFileOpts::default() };
-        Self { file, dtype, attributes, opts }
+        Self { file, dtype, attributes, opts: RawFileOpts::new(element_size) }
     }
 
     pub fn schema(&self) -> Result<EntitySchema, ImportError> {
         Ok(
-            self.dtype.schema(self.opts.element_size)
+            self.dtype.schema(self.opts.block_desc.element_size)
                 .ok_or_else(|| ImportError::SchemaMismatch("Unsupported combination of element and dtype".into()))?
                 .with_attribute_opt(attribute::core::TIME_RATE, self.attributes.sample_rate)
                 .with_attribute_opt(attribute::core::FREQ_CENTER, self.attributes.center_frequency)
@@ -174,12 +173,12 @@ impl Configurable for RawImporter {
 
     fn set(&mut self, option: &str, value: &str) -> Result<(), String> {
         match option {
-            "bits" => self.opts.element_size = ElementSize::from_bits_exact(value.parse().map_err(|_| "Invalid integer")?).ok_or_else(|| "Unsupported element size")?,
+            "bits" => self.opts.block_desc.element_size = ElementSize::from_bits_exact(value.parse().map_err(|_| "Invalid integer")?).ok_or_else(|| "Unsupported element size")?,
             "dtype" => self.dtype = DataType::from_str(value).ok_or_else(|| "Unsupported data type")?,
             "offset" => self.opts.offset = value.parse().map_err(|_| "Invalid integer")?,
             "count" => self.opts.count = if value.is_empty() { None } else { Some(value.parse().map_err(|_| "Invalid integer")?) },
             "endian" => self.opts.endian = value.parse().map_err(|_| "Invalid endianness")?,
-            "block_size" => self.opts.block_size = value.parse().map_err(|_| "Invalid integer")?,
+            "block_size" => self.opts.block_desc.count = value.parse().map_err(|_| "Invalid integer")?,
             "sample_rate" => self.attributes.sample_rate = parse_optional(parse_rate, value)?,
             "center_freq" => self.attributes.center_frequency = parse_optional(parse_rate, value)?,
             _ => return Err("Unknown option".into()),
@@ -189,19 +188,19 @@ impl Configurable for RawImporter {
 
     fn get(&self, option: &str) -> Option<String> {
         Some(match option {
-            "bits" => self.opts.element_size.bits().to_string(),
+            "bits" => self.opts.block_desc.element_size.bits().to_string(),
             "dtype" => self.dtype.to_str().to_owned(),
             "offset" => self.opts.offset.to_string(),
             "count" => self.opts.count.map_or_else(|| "".into(), |c| c.to_string()),
             "endian" => self.opts.endian.to_string(),
-            "block_size" => self.opts.block_size.to_string(),
+            "block_size" => self.opts.block_desc.count.to_string(),
             "sample_rate" => format_rate(self.attributes.sample_rate?),
             "center_freq" => format_rate(self.attributes.center_frequency?),
             _ => return None,
         })
     }
 
-    fn get_suggestions(&self, option: &str) -> Cow<'_, [std::borrow::Cow<'_, str>]> {
+    fn get_suggestions(&self, option: &str) -> Cow<'_, [Cow<'_, str>]> {
         match option {
             "bits" => cow_strs!["8", "16", "32", "64"],
             "dtype" => cow_strs!["binary", "logic", "unsigned", "signed", "float", "complex_unsigned", "complex_signed", "complex_float"],
@@ -224,7 +223,7 @@ impl Importer for RawImporter {
         Box::pin(async move {
             let schema = schema?;
             let task = pool.executor.spawn(async move { Ok(()) });
-            let entity = RawFileStream::entity(file, pool, schema, &opts).await?;
+            let entity = RawFileStream::entity(file, pool, schema, opts).await?;
             Ok((entity, task))
         })
     }

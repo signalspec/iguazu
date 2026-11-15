@@ -18,20 +18,18 @@ use super::BlockState;
 
 #[derive(Clone, Debug)]
 pub struct RawFileOpts {
-    pub element_size: ElementSize,
+    pub block_desc: BlockDesc,
     pub offset: u64,
     pub count: Option<u64>,
-    pub block_size: usize,
     pub endian: Endian,
 }
 
-impl Default for RawFileOpts {
-    fn default() -> Self {
+impl RawFileOpts {
+    pub fn new(element_size: ElementSize) -> Self {
         RawFileOpts {
-            element_size: ElementSize::U8,
+            block_desc: BlockDesc { element_size, count: 1 << 20 },
             offset: 0,
             count: None,
-            block_size: 1 << 20,
             endian: Endian::Little,
         }
     }
@@ -40,10 +38,7 @@ impl Default for RawFileOpts {
 pub struct RawFileStream {
     file: Arc<dyn ReadableFile>,
     file_len: u64,
-    offset: u64,
-    endian: Endian,
-    count: Option<u64>,
-    block_desc: BlockDesc,
+    opts: RawFileOpts,
     cache: BlockCache,
     pool: Arc<Pool>,
 }
@@ -57,12 +52,10 @@ impl Debug for RawFileStream {
 }
 
 impl RawFileStream {
-    pub async fn new(file: Arc<dyn ReadableFile>, pool: Arc<Pool>, opts: &RawFileOpts) -> Result<Self, IoError> {
+    pub async fn new(file: Arc<dyn ReadableFile>, pool: Arc<Pool>, opts: RawFileOpts) -> Result<Self, IoError> {
         let file_len = file.clone().get_len().await?;
-        let block_desc = BlockDesc { element_size: opts.element_size, count: opts.block_size };
-        let endian = opts.endian;
         let cache = BlockCache::new();
-        Ok(RawFileStream { file, file_len, offset: opts.offset, count: opts.count, block_desc, cache, pool, endian })
+        Ok(RawFileStream { file, file_len, opts, cache, pool })
     }
 
     pub fn url(&self) -> Option<Url> {
@@ -70,22 +63,22 @@ impl RawFileStream {
     }
 
     pub fn element_size(&self) -> ElementSize {
-        self.block_desc.element_size
+        self.opts.block_desc.element_size
     }
 
     pub fn offset(&self) -> u64 {
-        self.offset
+        self.opts.offset
     }
 
     pub fn count(&self) -> Option<u64> {
-        self.count
+        self.opts.count
     }
 
     pub fn endian(&self) -> Endian {
-        self.endian
+        self.opts.endian
     }
 
-    pub async fn entity(file: Arc<dyn ReadableFile>, pool: Arc<Pool>, schema: EntitySchema, opts: &RawFileOpts) -> Result<EntityStream, ImportError> {
+    pub async fn entity(file: Arc<dyn ReadableFile>, pool: Arc<Pool>, schema: EntitySchema, opts: RawFileOpts) -> Result<EntityStream, ImportError> {
         let (_field, _stride) = schema.single_stream()
             .ok_or_else(|| ImportError::SchemaMismatch("FlatFileStream requires a single stream".into()))?;
 
@@ -95,13 +88,13 @@ impl RawFileStream {
 
     fn load_block_uncached(&self, block: u64) -> impl Future<Output = Result<Arc<OnceArray<u8>>, IoError>> + NonWasmSend + 'static {
         log::debug!("Loading block {block} of {}", self.file.filename());
-        let offset = block.saturating_mul(self.block_desc.size() as u64);
-        let file_offset = self.offset.saturating_add(offset);
-        let size = self.count.map(|c| (c * (self.block_desc.element_size.bytes() as u64)).saturating_sub(offset))
+        let offset = block.saturating_mul(self.opts.block_desc.size() as u64);
+        let file_offset = self.opts.offset.saturating_add(offset);
+        let size = self.opts.count.map(|c| (c * (self.opts.block_desc.element_size.bytes() as u64)).saturating_sub(offset))
             .unwrap_or(u64::MAX)
-            .min(self.block_desc.size() as u64) as usize;
-        let element_size = self.block_desc.element_size;
-        let endian = self.endian;
+            .min(self.opts.block_desc.size() as u64) as usize;
+        let element_size = self.opts.block_desc.element_size;
+        let endian = self.opts.endian;
         let file = self.file.clone();
         async move {
             let mut data = file.read_at(file_offset, size).await?;
@@ -114,12 +107,12 @@ impl RawFileStream {
 
 impl Stream for RawFileStream {
     fn desc(&self) -> BlockDesc {
-        self.block_desc
+        self.opts.block_desc
     }
 
     fn state(&self) -> StreamState {
-        let end = self.count.unwrap_or(u64::MAX)
-            .min(self.file_len.saturating_sub(self.offset) / (self.block_desc.element_size.bytes() as u64));
+        let end = self.opts.count.unwrap_or(u64::MAX)
+            .min(self.file_len.saturating_sub(self.opts.offset) / (self.opts.block_desc.element_size.bytes() as u64));
         StreamState {
             streaming: false,
             end,
@@ -138,7 +131,7 @@ impl Stream for RawFileStream {
     }
 
     fn iter(self: Arc<Self>) -> Box<dyn StreamIter> {
-        Box::new(FileStreamIter::from_file(self.file.clone(), self.offset, self.block_desc, self.endian, self.count))
+        Box::new(FileStreamIter::from_file(self.file.clone(), self.opts.clone()))
     }
 }
 
@@ -177,10 +170,10 @@ impl FutureOutput {
 }
 
 impl FileStreamIter {
-    fn from_file(file: Arc<dyn ReadableFile>, offset: u64, block_desc: BlockDesc, endian: Endian, count: Option<u64>) -> FileStreamIter {
-        let size = count.map(|c| c * (block_desc.element_size.bytes() as u64));
-        let reader_future = file.clone().stream(offset, size);
-        FileStreamIter::new(file.describe(), FutureOutput::Future(Box::pin(reader_future)), block_desc, endian)
+    fn from_file(file: Arc<dyn ReadableFile>, opts: RawFileOpts) -> FileStreamIter {
+        let size = opts.count.map(|c| c * (opts.block_desc.element_size.bytes() as u64));
+        let reader_future = file.clone().stream(opts.offset, size);
+        FileStreamIter::new(file.describe(), FutureOutput::Future(Box::pin(reader_future)), opts.block_desc, opts.endian)
     }
 
     #[cfg(test)]
