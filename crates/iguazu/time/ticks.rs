@@ -1,4 +1,4 @@
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use super::Time;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -60,11 +60,11 @@ impl DateTickStep {
         }
     }
 
-    pub fn floor_date(self, date: &Zoned) -> Result<Zoned, jiff::Error> {
-        use jiff::{ZonedRound, RoundMode, Unit};
+    pub fn floor_date(self, date: &ZonedDateTime) -> Result<ZonedDateTime, jiff::Error> {
+        use jiff::{ZonedDateTimeRound, RoundMode, Unit};
 
-        pub(crate) fn trunc(date: &Zoned, unit: Unit, increment: i64) -> Result<Zoned, jiff::Error> {
-            date.round(ZonedRound::new().smallest(unit).increment(increment).mode(RoundMode::Trunc))
+        pub(crate) fn trunc(date: &ZonedDateTime, unit: Unit, increment: i64) -> Result<ZonedDateTime, jiff::Error> {
+            date.round(ZonedDateTimeRound::new().smallest(unit).increment(increment).mode(RoundMode::Trunc))
         }
 
         match self {
@@ -76,7 +76,7 @@ impl DateTickStep {
             DateTickStep::Nanosecond(ns) => trunc(date, Unit::Hour, (ns / 3_600_000_000_000) as i64),
             DateTickStep::Day => date.start_of_day(),
             DateTickStep::Month => date.start_of_day()?.first_of_month(),
-            DateTickStep::Year(n) => jiff::civil::Date::new((date.year() / n) * n, 1, 1)?.to_zoned(date.time_zone().clone()),
+            DateTickStep::Year(n) => jiff::civil::Date::new((date.year() / n) * n, 1, 1)?.to_zoned_datetime(date.time_zone().clone()),
         }
     }
 
@@ -90,7 +90,7 @@ impl DateTickStep {
         }
     }
 
-    pub fn format(self, time: &Zoned) -> String {
+    pub fn format(self, time: &ZonedDateTime) -> String {
         match self {
             DateTickStep::Nanosecond(_) => time.time().to_string(),
             DateTickStep::Day | DateTickStep::Month | DateTickStep::Year(_) => time.date().to_string(),
@@ -100,7 +100,7 @@ impl DateTickStep {
 
 #[test]
 pub(crate) fn test_floor_date() {
-    let date: Zoned = "2026-11-15T12:34:56.123456789[UTC]".parse().unwrap();
+    let date: ZonedDateTime = "2026-11-15T12:34:56.123456789[UTC]".parse().unwrap();
     let expected = [
         "2026-11-15T12:34:56.123456789[UTC]", // Nanosecond(1)
         "2026-11-15T12:34:56.12345678[UTC]", // Nanosecond(10)

@@ -2,7 +2,7 @@
 use egui::{lerp, pos2, remap_clamp, Align2, Color32, Rect, Rgba, Stroke, Rangef};
 
 use iguazu::time::{ticks::{TickStep, DateTickStep}, Time, TimeRange};
-use jiff::{SignedDuration, Zoned};
+use jiff::{SignedDuration, ZonedDateTime};
 
 use super::Scale;
 
@@ -64,7 +64,7 @@ fn relative_ticks(minimum_small_line_time: Time, range: TimeRange) -> Ticks {
     }
 }
 
-fn date_ticks(minimum_small_line_time: Time, range: TimeRange, epoch: Zoned) -> Option<Ticks> {
+fn date_ticks(minimum_small_line_time: Time, range: TimeRange, epoch: ZonedDateTime) -> Option<Ticks> {
     let mut small_step = DateTickStep::SMALLEST;
     while small_step.approx_time() < minimum_small_line_time {
         small_step = small_step.larger();
@@ -125,7 +125,7 @@ pub fn paint_time_ticks(
     ui: &mut egui::Ui,
     scale: &Scale,
     line_y_range: Rangef,
-    epoch: Option<Zoned>,
+    epoch: Option<ZonedDateTime>,
 ) {
     let clip_rect = Rect::from_x_y_ranges(scale.x_range, line_y_range);
     let font_id = egui::TextStyle::Body.resolve(ui.style());

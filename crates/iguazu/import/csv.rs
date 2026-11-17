@@ -538,7 +538,7 @@ impl CsvHandler for &mut InferredTypes {
 fn test_csv() {
     use std::str::FromStr;
     use crate::schema::{Field, FieldKind};
-    use jiff::Zoned;
+    use jiff::ZonedDateTime;
     use futures_lite::{future::block_on};
 
     let file = Arc::new(Vec::from(b"timestamp,value,enum,str\n2025-01-01T00:00:01Z,1.0,b,abc\n2025-01-01T00:00:01.100Z,2.0,a,\"1234567890,1234567890\"\n"));
@@ -556,7 +556,7 @@ fn test_csv() {
     assert!(matches!(record_fields["str"], Entity::VariableArray { ..}));
 
     let schema = Entity::record([
-        ("timestamp".into(), EntitySchema::field(Field::timestamp(1000.0, Some(Zoned::from_str("2025-01-01T00:00:00[UTC]").unwrap())))),
+        ("timestamp".into(), EntitySchema::field(Field::timestamp(1000.0, Some(ZonedDateTime::from_str("2025-01-01T00:00:00[UTC]").unwrap())))),
         ("value".into(), EntitySchema::field(Field::float32())),
         ("enum".into(), EntitySchema::field(Field::r#enum(["a".into(), "b".into()]))),
         ("str".into(), Entity::string()),

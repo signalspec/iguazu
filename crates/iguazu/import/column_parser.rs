@@ -216,7 +216,7 @@ impl InferredType {
     fn schema(&self) -> EntitySchema {
         match self {
             InferredType::AbsoluteTimestamp(time_zone) => EntitySchema::field(
-                Field::timestamp(1e9, Some(Timestamp::UNIX_EPOCH.to_zoned(time_zone.clone())))
+                Field::timestamp(1e9, Some(Timestamp::UNIX_EPOCH.to_zoned_datetime(time_zone.clone())))
             ),
             InferredType::RelativeTimestamp => EntitySchema::field(Field::timestamp(1e9, None)),
             InferredType::Float(min, max) => EntitySchema::field(

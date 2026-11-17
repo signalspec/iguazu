@@ -1,5 +1,5 @@
 use ecow::EcoString;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use strum::{EnumString, IntoStaticStr};
 
 use crate::{schema::{Entity, Field}, time::Time};
@@ -12,7 +12,7 @@ pub const TIME_RATE: Attribute<f64> = Attribute::named("time:rate");
 pub const TIME_POINT: Attribute<EcoString> = Attribute::named("time:point");
 pub const TIME_SPAN: Attribute<EcoString> = Attribute::named("time:span");
 pub const TIME_TICK: Attribute<f64> = Attribute::named("time:tick");
-pub const TIME_EPOCH: Attribute<Zoned> = Attribute::named("time:epoch");
+pub const TIME_EPOCH: Attribute<ZonedDateTime> = Attribute::named("time:epoch");
 pub const TIME_DISPLAY: Attribute<TimeDisplay> = Attribute::named("time:display");
 
 pub const NUMBER_MIN: Attribute<f64> = Attribute::named("number:min");
@@ -73,7 +73,7 @@ impl<D, S> Entity<D, S> {
         self.attribute(TIME_SPAN)
     }
 
-    pub fn time_epoch(&self) -> Option<Zoned> {
+    pub fn time_epoch(&self) -> Option<ZonedDateTime> {
         if let Some(epoch) = self.attribute(TIME_EPOCH) {
             Some(epoch)
         } else if let Some(field) = self.time_point() {
@@ -107,7 +107,7 @@ impl Field {
         self.time_tick().map(Time::period_float)
     }
 
-    pub fn time_epoch(&self) -> Option<Zoned> {
+    pub fn time_epoch(&self) -> Option<ZonedDateTime> {
         self.attribute(TIME_EPOCH)
     }
 

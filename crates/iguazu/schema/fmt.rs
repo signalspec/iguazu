@@ -1,7 +1,7 @@
 use core::fmt;
 use std::{fmt::{Formatter, Write}, time::Duration};
 use ecow::EcoString;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 use crate::{schema::{attribute::core::TimeDisplay, Field, FieldKind}, time::Time};
 pub struct TextFormat(Vec<Element>);
@@ -15,7 +15,7 @@ enum Element {
     Signed { pos: u8, bits: u8, offset: f64, scale: f64 },
     Float32 { pos: u8 },
     Float64,
-    TimestampAbsolute { epoch: Zoned, period: Time },
+    TimestampAbsolute { epoch: ZonedDateTime, period: Time },
     TimestampRelative { period: Time },
     Enum { pos: u8, bits: u8, inner: Vec<TextFormat> },
 }

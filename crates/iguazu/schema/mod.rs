@@ -5,7 +5,7 @@ use attribute::AttributeValue;
 use ecow::{eco_format, EcoString};
 use futures_lite::{StreamExt, future};
 use indexmap::IndexMap;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 use num_traits::Zero;
 
@@ -258,7 +258,7 @@ impl Field {
         }
     }
 
-    pub fn timestamp(tick: f64, epoch: Option<Zoned>) -> Self {
+    pub fn timestamp(tick: f64, epoch: Option<ZonedDateTime>) -> Self {
         Self::new(FieldKind::Timestamp)
             .with_attribute(attribute::core::TIME_TICK, tick)
             .with_attribute_opt(attribute::core::TIME_EPOCH, epoch)

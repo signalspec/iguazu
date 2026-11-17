@@ -2,7 +2,7 @@ use std::{fmt::{Debug, Display}, marker::PhantomData};
 
 use ecow::{eco_format, EcoString};
 use indexmap::IndexMap;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use serde::{Serialize, Deserialize};
 
 pub mod core;
@@ -193,13 +193,13 @@ impl TryFrom<&AttributeValue> for u64 {
     }
 }
 
-impl From<Zoned> for AttributeValue {
-    fn from(value: Zoned) -> Self {
+impl From<ZonedDateTime> for AttributeValue {
+    fn from(value: ZonedDateTime) -> Self {
         AttributeValue::String(eco_format!("{}", value))
     }
 }
 
-impl TryFrom<&AttributeValue> for Zoned {
+impl TryFrom<&AttributeValue> for ZonedDateTime {
     type Error = ();
 
     fn try_from(value: &AttributeValue) -> Result<Self, Self::Error> {

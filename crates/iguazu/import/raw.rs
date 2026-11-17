@@ -238,7 +238,7 @@ impl Importer for RawImporter {
 pub struct Attributes {
     pub center_frequency: Option<f64>,
     pub sample_rate: Option<f64>,
-    pub epoch: Option<jiff::Zoned>,
+    pub epoch: Option<jiff::ZonedDateTime>,
 }
 
 impl Attributes {
@@ -262,7 +262,7 @@ impl Attributes {
                 let tz = captures.name("offset")
                     .and_then(|m| strtime::parse("%z", m.as_str()).ok()?.offset())
                     .map_or(default_zone, |o| TimeZone::fixed(o));
-                dt.to_zoned(tz).ok()
+                dt.to_zoned_datetime(tz).ok()
             });
 
             Attributes { center_frequency, sample_rate, epoch }
@@ -278,13 +278,13 @@ fn test_infer_attributes_from_name() {
     assert_eq!(Attributes::from_file_name("idle-f2.700000e+07-s1.024000e+06-t20171231164913.cfile", TimeZone::UTC), Attributes {
         center_frequency: Some(27.0e6),
         sample_rate: Some(1.024e6),
-        epoch: Some("2017-12-31T16:49:13Z".parse::<Timestamp>().unwrap().to_zoned(TimeZone::UTC))
+        epoch: Some("2017-12-31T16:49:13Z".parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::UTC))
     });
     // osmocom_fft with zone offset
     assert_eq!(Attributes::from_file_name("xxx-yyy-f433900000-s100000-t20261107143035-0700.cf32", TimeZone::UTC), Attributes {
         center_frequency: Some(433.9e6),
         sample_rate: Some(100000.0),
-        epoch: Some("2026-11-07T14:30:35-07:00".parse::<Timestamp>().unwrap().to_zoned(TimeZone::unknown()))
+        epoch: Some("2026-11-07T14:30:35-07:00".parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::unknown()))
     });
     // sample rate only
     assert_eq!(Attributes::from_file_name("test-s1000000.0.f32", TimeZone::UTC), Attributes {
@@ -296,6 +296,6 @@ fn test_infer_attributes_from_name() {
     assert_eq!(Attributes::from_file_name("test-s1000000-t20261107143035.456+0100.f32", TimeZone::UTC), Attributes {
         center_frequency: None,
         sample_rate: Some(1000000.0),
-        epoch: Some("2026-11-07T14:30:35.456+01:00".parse::<Timestamp>().unwrap().to_zoned(TimeZone::unknown()))
+        epoch: Some("2026-11-07T14:30:35.456+01:00".parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::unknown()))
     });
 }
