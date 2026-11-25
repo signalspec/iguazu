@@ -18,7 +18,7 @@ eframe = { workspace = true, default-features = false, features = ["default_font
 egui.workspace = true
 egui_extras.workspace = true
 futures-lite.workspace = true
-rfd = { version = "0.17.2", features = ["file-handle-inner"] }
+rfd = { version = "0.18", features = ["file-handle-inner"] }
 url = "2.5.7"
 wgpu = { workspace = true, features = ["webgl"] }
 winit.workspace = true
