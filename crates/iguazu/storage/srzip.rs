@@ -11,19 +11,18 @@ use crate::{
 
 pub struct SrZipStream {
     blocks: Vec<ZipEntry>,
-    block_size: usize,
-    element_size: ElementSize,
+    desc: BlockDesc,
     cache: BlockCache,
     pool: Arc<Pool>,
 }
 
 impl SrZipStream {
     pub(crate) fn new(pool: Arc<Pool>, blocks: Vec<ZipEntry>, element_size: ElementSize) -> Result<Self, ImportError> {
-        let Some(block_size) = infer_block_size(blocks.iter().map(|s| s.uncompressed_size() / element_size.bytes() as u64)) else {
+        let Some(count) = infer_block_size(blocks.iter().map(|s| s.uncompressed_size() / element_size.bytes() as u64)) else {
             // TODO: could make the iterator work on such files to allow converting them, just can't support random access
             return Err(ImportError::InvalidFile("unsupported block size".to_string()));
         };
-        Ok(Self { blocks, block_size, element_size, cache: BlockCache::new(), pool })
+        Ok(Self { blocks, desc: BlockDesc { element_size, count }, cache: BlockCache::new(), pool })
     }
 }
 
@@ -35,11 +34,11 @@ impl Debug for SrZipStream {
 
 impl Stream for SrZipStream {
     fn desc(&self) -> BlockDesc {
-        BlockDesc { element_size: self.element_size, count: self.block_size }
+        self.desc
     }
 
     fn state(&self) -> StreamState {
-        let end = self.blocks.iter().map(|b| b.uncompressed_size() / self.element_size.bytes() as u64).sum();
+        let end = self.blocks.iter().map(|b| b.uncompressed_size() / self.desc.element_size.bytes() as u64).sum();
         StreamState { end, streaming: false }
     }
 
@@ -100,7 +99,7 @@ impl SrZipIter {
         Self {
             block: 0,
             state: SrZipIterState::Empty,
-            buffer: vec![0; stream.block_size * stream.element_size.bytes()],
+            buffer: vec![0; stream.desc.size()],
             in_pos: 0,
             pos: 0,
             stream,
@@ -114,7 +113,7 @@ impl StreamIter for SrZipIter {
     }
 
     fn poll_next(&mut self, cx: &mut Context) -> IterState<'_> {
-        let element_size = self.stream.element_size;
+        let element_size = self.stream.desc.element_size;
         let read_offset = self.pos * element_size.bytes();
         loop {
             match self.state {
@@ -166,10 +165,10 @@ impl StreamIter for SrZipIter {
     }
 
     fn consume(&mut self, count: usize) {
-        debug_assert!(self.pos * self.stream.element_size.bytes() + count <= self.buffer.len());
+        debug_assert!(self.pos * self.stream.desc.element_size.bytes() + count <= self.buffer.len());
         self.pos += count;
 
-        if self.pos * self.stream.element_size.bytes() >= self.buffer.len() {
+        if self.pos * self.stream.desc.element_size.bytes() >= self.buffer.len() {
             self.pos = 0;
             self.in_pos = 0;
         }
