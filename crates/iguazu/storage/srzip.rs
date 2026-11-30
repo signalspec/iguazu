@@ -114,7 +114,8 @@ impl StreamIter for SrZipIter {
     }
 
     fn poll_next(&mut self, cx: &mut Context) -> IterState<'_> {
-        let read_offset = self.pos * self.stream.element_size.bytes();
+        let element_size = self.stream.element_size;
+        let read_offset = self.pos * element_size.bytes();
         loop {
             match self.state {
                 SrZipIterState::Empty => {
@@ -123,7 +124,7 @@ impl StreamIter for SrZipIter {
                         log::debug!("Loading block {} from {} : {}", self.block, file_name, entry.name());
                         self.state = SrZipIterState::Loading(Box::pin(entry.reader()));
                     } else {
-                         return IterState::Complete(&self.buffer[read_offset..self.in_pos]);
+                         return IterState::Complete(&self.buffer[read_offset..element_size.round_down_bytes(self.in_pos)]);
                     }
                 }
                 SrZipIterState::Loading(ref mut fut) => {
@@ -153,7 +154,7 @@ impl StreamIter for SrZipIter {
                             Poll::Pending => break,
                         }
                     } else {
-                        return IterState::Complete(&self.buffer[read_offset..self.in_pos]);
+                        return IterState::Complete(&self.buffer[read_offset..]);
                     }
                 }
                 SrZipIterState::Error(ref err) => {
@@ -161,7 +162,7 @@ impl StreamIter for SrZipIter {
                 }
             }
         }
-        IterState::Partial(&self.buffer[read_offset..self.in_pos])
+        IterState::Partial(&self.buffer[read_offset..element_size.round_down_bytes(self.in_pos)])
     }
 
     fn consume(&mut self, count: usize) {

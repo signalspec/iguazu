@@ -50,10 +50,19 @@ impl<'a> IterState<'a> {
 }
 
 pub trait StreamIter: NonWasmSend {
+    /// Get the block descriptor for the stream.
+    /// This may differ in block size but not element size from the stream's block descriptor.
     fn desc(&self) -> BlockDesc;
 
+    /// Get the remainder of the currently available block in the stream, or an error.
+    ///
+    /// If this returns `IterState::Partial`, the implementation arranges for `cx`'s waker to
+    /// be notified when more data becomes available.
+    ///
+    /// The implementation should return a slice that is a multiple of the element size.
     fn poll_next(&mut self, cx: &mut Context) -> IterState<'_>;
 
+    /// Consume `len` elements (not bytes) from the stream.
     fn consume(&mut self, len: usize);
 }
 
