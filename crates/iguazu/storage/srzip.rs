@@ -18,7 +18,7 @@ pub struct SrZipStream {
 
 impl SrZipStream {
     pub(crate) fn new(pool: Arc<Pool>, blocks: Vec<ZipEntry>, element_size: ElementSize) -> Result<Self, ImportError> {
-        let Some(count) = infer_block_size(blocks.iter().map(|s| s.uncompressed_size() / element_size.bytes() as u64)) else {
+        let Some(count) = infer_block_size(blocks.iter().map(|s| element_size.elements_from_bytes_u64(s.uncompressed_size()))) else {
             // TODO: could make the iterator work on such files to allow converting them, just can't support random access
             return Err(ImportError::InvalidFile("unsupported block size".to_string()));
         };
@@ -38,7 +38,7 @@ impl Stream for SrZipStream {
     }
 
     fn state(&self) -> StreamState {
-        let end = self.blocks.iter().map(|b| b.uncompressed_size() / self.desc.element_size.bytes() as u64).sum();
+        let end = self.blocks.iter().map(|b| self.desc.element_size.elements_from_bytes_u64(b.uncompressed_size())).sum();
         StreamState { end, streaming: false }
     }
 
@@ -114,7 +114,7 @@ impl StreamIter for SrZipIter {
 
     fn poll_next(&mut self, cx: &mut Context) -> IterState<'_> {
         let element_size = self.stream.desc.element_size;
-        let read_offset = self.pos * element_size.bytes();
+        let read_offset = element_size.bytes_from_elements(self.pos);
         loop {
             match self.state {
                 SrZipIterState::Empty => {
@@ -165,10 +165,10 @@ impl StreamIter for SrZipIter {
     }
 
     fn consume(&mut self, count: usize) {
-        debug_assert!(self.pos * self.stream.desc.element_size.bytes() + count <= self.buffer.len());
+        debug_assert!(self.stream.desc.element_size.bytes_from_elements(self.pos) + count <= self.buffer.len());
         self.pos += count;
 
-        if self.pos * self.stream.desc.element_size.bytes() >= self.buffer.len() {
+        if self.stream.desc.element_size.bytes_from_elements(self.pos) >= self.buffer.len() {
             self.pos = 0;
             self.in_pos = 0;
         }

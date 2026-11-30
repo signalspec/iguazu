@@ -90,7 +90,7 @@ impl RawFileStream {
         log::debug!("Loading block {block} of {}", self.file.filename());
         let offset = block.saturating_mul(self.opts.block_desc.size() as u64);
         let file_offset = self.opts.offset.saturating_add(offset);
-        let size = self.opts.count.map(|c| (c * (self.opts.block_desc.element_size.bytes() as u64)).saturating_sub(offset))
+        let size = self.opts.count.map(|c| self.opts.block_desc.element_size.bytes_from_elements_u64(c).saturating_sub(offset))
             .unwrap_or(u64::MAX)
             .min(self.opts.block_desc.size() as u64) as usize;
         let element_size = self.opts.block_desc.element_size;
@@ -112,7 +112,7 @@ impl Stream for RawFileStream {
 
     fn state(&self) -> StreamState {
         let end = self.opts.count.unwrap_or(u64::MAX)
-            .min(self.file_len.saturating_sub(self.opts.offset) / (self.opts.block_desc.element_size.bytes() as u64));
+            .min(self.opts.block_desc.element_size.elements_from_bytes_u64(self.file_len.saturating_sub(self.opts.offset)));
         StreamState {
             streaming: false,
             end,
@@ -171,7 +171,7 @@ impl FutureOutput {
 
 impl FileStreamIter {
     fn from_file(file: Arc<dyn ReadableFile>, opts: RawFileOpts) -> FileStreamIter {
-        let size = opts.count.map(|c| c * (opts.block_desc.element_size.bytes() as u64));
+        let size = opts.count.map(|c| opts.block_desc.element_size.bytes_from_elements_u64(c));
         let reader_future = file.clone().stream(opts.offset, size);
         FileStreamIter::new(file.describe(), FutureOutput::Future(Box::pin(reader_future)), opts.block_desc, opts.endian)
     }
@@ -240,7 +240,7 @@ impl StreamIter for FileStreamIter {
 
     fn consume(&mut self, len: usize) {
         debug_assert!(self.write_offset - self.read_offset >= len);
-        self.read_offset += len * self.block_desc.element_size.bytes();
+        self.read_offset += self.block_desc.element_size.bytes_from_elements(len);
         if self.read_offset >= self.buffer.len() {
             self.read_offset = 0;
             self.write_offset = 0;

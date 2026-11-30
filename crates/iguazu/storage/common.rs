@@ -35,8 +35,8 @@ impl StreamIter for CommonStreamIter {
         match &self.state {
             BlockState::Pending => IterState::Partial(&[]),
             BlockState::End => IterState::Complete(&[]),
-            BlockState::Partial(buf) => IterState::Partial(&buf[self.pos_in_block * self.block_desc.element_size.bytes()..]),
-            BlockState::Complete(buf) => IterState::Complete(&buf[self.pos_in_block * self.block_desc.element_size.bytes()..]),
+            BlockState::Partial(buf) => IterState::Partial(&buf[self.block_desc.element_size.bytes_from_elements(self.pos_in_block)..]),
+            BlockState::Complete(buf) => IterState::Complete(&buf[self.block_desc.element_size.bytes_from_elements(self.pos_in_block)..]),
             BlockState::Error(err) => IterState::Error((**err).clone()),
         }
     }

@@ -69,12 +69,12 @@ pub trait StreamIter: NonWasmSend {
 impl dyn StreamIter {
     pub async fn read_to_vec(&mut self, len: usize) -> Result<Vec<u8>, Arc<IoError>> {
         let element_size = self.desc().element_size;
-        let mut buf = Vec::with_capacity(len * element_size.bytes());
+        let mut buf = Vec::with_capacity(element_size.bytes_from_elements(len));
         poll_fn(|cx| -> Poll<Result<(), Arc<IoError>>> {
             loop {
                 let block = ready!(self.poll_next(cx).complete_block()).map_err(|e| e.clone())?;
-                let l = (block.len() / element_size.bytes()).min(len - buf.len() / element_size.bytes());
-                buf.extend_from_slice(&block[.. l * element_size.bytes()]);
+                let l = element_size.elements_from_bytes(block.len()).min(len - element_size.elements_from_bytes(buf.len()));
+                buf.extend_from_slice(&block[.. element_size.bytes_from_elements(l)]);
 
                 if l > 0 {
                     self.consume(l);
@@ -100,7 +100,7 @@ pub struct BlockDesc {
 impl BlockDesc {
     /// Size of a full block in bytes.
     pub fn size(&self) -> usize {
-        self.element_size.bytes() * self.count
+        self.element_size.bytes_from_elements(self.count)
     }
 }
 

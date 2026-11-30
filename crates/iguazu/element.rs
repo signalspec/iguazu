@@ -22,6 +22,26 @@ impl ElementSize {
     }
 
     #[inline]
+    pub fn elements_from_bytes(&self, bytes: usize) -> usize {
+        bytes / self.bytes()
+    }
+
+    #[inline]
+    pub fn bytes_from_elements(&self, elements: usize) -> usize {
+        elements * self.bytes()
+    }
+
+    #[inline]
+    pub fn elements_from_bytes_u64(&self, bytes: u64) -> u64 {
+        bytes / self.bytes() as u64
+    }
+
+    #[inline]
+    pub fn bytes_from_elements_u64(&self, elements: u64) -> u64 {
+        elements * self.bytes() as u64
+    }
+
+    #[inline]
     pub fn round_down_bytes(&self, bytes: usize) -> usize {
         bytes - bytes % self.bytes()
     }

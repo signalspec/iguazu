@@ -242,9 +242,9 @@ async fn write_stream(write: Arc<AsyncMutex<WriteState>>, stream: ArcStream) -> 
         let compressed_block = zstd::bulk::compress(&block, 0).unwrap();
         let offset = write.lock().await.write_block(&compressed_block).await?;
         block_index.push(offset, compressed_block.len() as u32);
-        pos += (block.len() / element.bytes()) as u64;
+        pos += element.elements_from_bytes(block.len()) as u64;
 
-        if block.len() < block_size * element.bytes() {
+        if block.len() < element.bytes_from_elements(block_size) {
             break;
         }
     }

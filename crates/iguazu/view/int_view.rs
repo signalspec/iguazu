@@ -56,7 +56,7 @@ impl<'a> IntView<'a> {
     pub fn get_u64(&self, idx: Idx) -> Option<u64> {
         let block = idx / self.desc.count as Idx;
         let pos = idx % self.desc.count as Idx;
-        let byte_pos = pos as usize * self.desc.element_size.bytes();
+        let byte_pos = self.desc.element_size.bytes_from_elements(pos as usize);
 
         let block = self.block(block);
         Some(match self.desc.element_size {

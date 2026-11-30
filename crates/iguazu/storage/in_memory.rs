@@ -54,7 +54,7 @@ impl Stream for MemoryStream {
     fn state(&self) -> StreamState {
         let state = self.state.lock().unwrap();
         let n_blocks = state.blocks.len();
-        let last_block = state.blocks.get(n_blocks - 1).unwrap().len() / self.element_type.bytes();
+        let last_block = self.element_type.elements_from_bytes(state.blocks.get(n_blocks - 1).unwrap().len());
         let end = ((n_blocks - 1) * BLOCK_SIZE + last_block) as u64;
 
         StreamState {
@@ -91,7 +91,7 @@ pub struct MemoryStreamWriter {
 
 impl MemoryStreamWriter {
     pub fn new(element_type: ElementSize) -> MemoryStreamWriter {
-        let writer = OnceArrayWriter::with_capacity(BLOCK_SIZE * element_type.bytes());
+        let writer = OnceArrayWriter::with_capacity(element_type.bytes_from_elements(BLOCK_SIZE));
         let stream = Arc::new(MemoryStream {
             state: Mutex::new(State {
                 blocks: vec![writer.reader().clone()],
@@ -110,7 +110,7 @@ impl MemoryStreamWriter {
     fn new_block(&mut self) {
         debug_assert!(self.writer.remaining_capacity() == 0, "Cannot start new block when there is remaining capacity");
         self.commit();
-        self.writer = OnceArrayWriter::with_capacity(BLOCK_SIZE * self.stream.element_type.bytes());
+        self.writer = OnceArrayWriter::with_capacity(self.stream.element_type.bytes_from_elements(BLOCK_SIZE));
         self.stream.state.lock().unwrap().blocks.push(self.writer.reader().clone());
     }
 
@@ -129,7 +129,7 @@ impl MemoryStreamWriter {
 
     pub fn pos(&self) -> Idx {
         let n_blocks = self.stream.state.lock().unwrap().blocks.len();
-        ((n_blocks - 1) * BLOCK_SIZE + (self.writer.as_slice().len() / self.stream.element_type.bytes())) as Idx
+        ((n_blocks - 1) * BLOCK_SIZE + self.stream.element_type.elements_from_bytes(self.writer.as_slice().len())) as Idx
     }
 }
 
