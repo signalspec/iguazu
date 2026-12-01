@@ -164,7 +164,7 @@ pub const RAW: ImportFormat = ImportFormat {
 pub const CSV: ImportFormat = ImportFormat {
     name: "csv",
     description: "Comma-separated values",
-    extensions: &[".csv"],
+    extensions: &compressed_extensions![".csv"],
     importer: |file| Box::new(csv::CsvImporter::csv(file)),
 };
 
@@ -172,7 +172,7 @@ pub const CSV: ImportFormat = ImportFormat {
 pub const TSV: ImportFormat = ImportFormat {
     name: "tsv",
     description: "Tab-separated values",
-    extensions: &[".tsv"],
+    extensions: &compressed_extensions![".tsv"],
     importer: |file| Box::new(csv::CsvImporter::tsv(file))
 };
 

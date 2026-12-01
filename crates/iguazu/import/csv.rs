@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use async_executor::Task;
 
 use crate::cow_strs;
-use crate::io::IoError;
+use crate::io::{Compression, IoError};
 use crate::schema::{Entity, EntityStream, attribute};
 use crate::storage::{Pool, Storage};
 use crate::{io::ReadableFile, schema::EntitySchema, send::{BoxFuture, SendAsyncBufRead}};
@@ -19,6 +19,7 @@ use super::{ImportError, Importer, column_parser::{ ColumnParser, TypeInfer }};
 #[derive(Clone)]
 pub struct CsvImporter {
     file: Arc<dyn ReadableFile>,
+    compression: Option<Compression>,
     delimiter: u8,
     terminator: Option<u8>,
     quote: Option<u8>,
@@ -31,8 +32,10 @@ pub struct CsvImporter {
 
 impl CsvImporter {
     pub fn csv(file: Arc<dyn ReadableFile>) -> Self {
+        let (_, compression) = Compression::from_file_extension(file.filename());
         Self {
             file,
+            compression,
             delimiter: b',',
             terminator: None,
             quote: Some(b'"'),
@@ -141,6 +144,12 @@ impl CsvImporter {
 
     async fn begin_parser(&self) -> Result<(EcoVec<EcoString>, CsvParser), ImportError> {
         let stream = self.file.clone().stream(0, None).await?;
+        let stream = if let Some(compression) = &self.compression {
+            compression.decompress(stream).map_err(|e| ImportError::UnsupportedFile(e.to_string()))?
+        } else {
+            stream
+        };
+
         let mut csv = CsvParser::new(self.file.describe(), stream, ReaderBuilder::new()
             .delimiter(self.delimiter)
             .terminator(match self.terminator {
@@ -222,6 +231,10 @@ impl Configurable for CsvImporter {
                 name: "columns",
                 description: "Comma-separated list of column names. If empty, the first line of the file (after skip) is used as headers.",
             },
+            OptionDescription {
+                name: "compression",
+                description: "Compression algorithm",
+            },
         ]
     }
 
@@ -257,6 +270,9 @@ impl Configurable for CsvImporter {
                     Some(value.split(',').map(|s| EcoString::from(s.trim())).collect())
                 };
             }
+            "compression" => {
+                self.compression = parse_optional(|value| value.parse().map_err(|_| "Invalid compression".into()), value)?;
+            }
             _ => return Err("Unknown option".to_string()),
         }
         Ok(())
@@ -282,6 +298,7 @@ impl Configurable for CsvImporter {
             "comment" => Some(self.comment.map(char_repr).unwrap_or("".into())),
             "skip" => Some(self.skip.to_string()),
             "columns" => Some(self.columns.as_ref().map(|cols| cols.join(",")).unwrap_or_else(|| "".into())),
+            "compression" => Some(self.compression.as_ref().map_or_else(|| "".into(), |c| c.to_string())),
             _ => None,
         }
     }
@@ -291,6 +308,7 @@ impl Configurable for CsvImporter {
             "delimiter" => cow_strs![",", "\\t", "|"],
             "terminator" => cow_strs!["default", "\\n"],
             "double_quote" => cow_strs!["yes", "no"],
+            "compression" => Compression::suggestions(),
             _ => (&[]).into(),
         }
     }
@@ -581,4 +599,41 @@ fn test_csv() {
     let str = vm.text_view(entity.child("str").unwrap());
     assert_eq!(str.format(0).to_string(), "abc");
     assert_eq!(str.format(1).to_string(), "1234567890,1234567890");
+}
+
+#[test]
+fn test_tsv_gzip() {
+    use async_compression::futures::write::GzipEncoder;
+    use futures_lite::{ future::block_on, io::AsyncWriteExt };
+    use async_executor::Executor;
+    use crate::storage::MemoryStorage;
+    use bytemuck::cast_slice;
+
+    let file = block_on(async {
+        let mut buf = Vec::new();
+        let mut gzip = GzipEncoder::new(&mut buf);
+        gzip.write_all(b"2026-01-01T00:01:00Z\t1.0\tb\n2026-01-01T00:01:02Z\t2.0\ta\n2026-01-01T00:01:04Z\t3.0\tb\n").await.unwrap();
+        gzip.close().await.unwrap();
+        Arc::new(buf)
+    });
+
+    let mut importer = CsvImporter::tsv(file);
+    importer.set("compression", "gzip").unwrap();
+    importer.set("columns", "timestamp,value,enum").unwrap();
+
+    let storage = Arc::new(MemoryStorage) as Arc<dyn Storage + 'static>;
+    let executor = Arc::new(Executor::new());
+    let pool = Arc::new(Pool::new(executor.clone(), 0));
+    let (entity, completion) = block_on(importer.import(None, &storage, pool)).unwrap();
+    block_on(executor.run(completion)).unwrap();
+
+    let t1 = "2026-01-01T00:01:00Z".parse::<jiff::Timestamp>().unwrap().as_nanosecond() as u64;
+    let mut col1 = entity.child("timestamp").unwrap().data().unwrap().clone().iter();
+    assert_eq!(cast_slice::<u8, u64>(block_on(col1.read_to_vec(10)).unwrap().as_slice()), &[t1, t1 + 2000000000, t1 + 4000000000]);
+
+    let mut col2 = entity.child("value").unwrap().data().unwrap().clone().iter();
+    assert_eq!(cast_slice::<u8, f32>(block_on(col2.read_to_vec(10)).unwrap().as_slice()), &[1.0, 2.0, 3.0]);
+
+    let mut col3 = entity.child("enum").unwrap().data().unwrap().clone().iter();
+    assert_eq!(cast_slice::<u8, u8>(block_on(col3.read_to_vec(10)).unwrap().as_slice()), &[1, 0, 1]);
 }
