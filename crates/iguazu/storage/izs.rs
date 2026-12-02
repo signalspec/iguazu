@@ -6,6 +6,7 @@ use std::fmt::Debug;
 use ecow::eco_format;
 use once_array::OnceArray;
 
+use crate::ElementSize;
 use crate::io::{Endian, IoError};
 use crate::izs::{BlockIndex, CompressionMethod, IzsFile, StreamMeta};
 use crate::storage::{ Pool, block::{ BlockCache, BlockState } };
@@ -32,7 +33,7 @@ impl IzsStream {
             shared,
             pool,
             id: s.i_offset,
-            block_desc: BlockDesc { element_size: s.element, count: s.block },
+            block_desc: BlockDesc { element_size: s.element, count: s.block as usize },
             compress: s.compress,
             block_index,
             pos: s.end,
@@ -62,7 +63,7 @@ impl Stream for IzsStream {
     }
 
     fn get_block(&self, block_i: u64, waker: &Waker) -> BlockState {
-        let Some(&offset) = self.block_index.offsets.get(block_i as usize) else {
+        let Some((offset, len)) = self.block_index.get(block_i) else {
             return BlockState::End
         };
 
@@ -74,7 +75,6 @@ impl Stream for IzsStream {
         let block_bytes = self.block_desc.size();
         let element = self.block_desc.element_size;
         let compression = self.compress;
-        let len = self.block_index.lengths[block_i as usize] as usize;
         log::debug!("Loading block {block_i} of {}:{:x} at {} len {}", self.shared.file().filename(), self.id, offset, len);
 
         let shared = self.shared.clone();
@@ -82,21 +82,26 @@ impl Stream for IzsStream {
             let mut data = shared.read_at(offset, len).await?;
 
             if data.len() != len {
-                return Err(IoError::new(eco_format!("failed to read entire block"), None, Some(io::ErrorKind::InvalidData)));
+                return Err(IoError::new(eco_format!("failed to read entire block"), None, Some(io::ErrorKind::UnexpectedEof)));
+            }
+
+            fn bswap(data: &mut [u8], element: ElementSize) -> Result<(), IoError> {
+                if data.len() != element.round_down_bytes(data.len()) {
+                    return Err(IoError::new(eco_format!("decompressed block is {} bytes, not a multiple of element size", data.len()), None, Some(io::ErrorKind::InvalidData)));
+                }
+                Endian::Little.bswap(element, data);
+                Ok(())
             }
 
             let data = match compression {
                 CompressionMethod::None => {
-                    Endian::Little.bswap(element, &mut data);
+                    bswap(&mut data[..], element)?;
                     data
                 }
                 CompressionMethod::Zstd => {
                     let mut data = zstd::bulk::decompress(&data, block_bytes)
                         .map_err(|e| IoError::new(eco_format!("failed to decompress block: {e}"), None, Some(e.kind())))?;
-                    if data.len() != element.round_down_bytes(data.len()) {
-                        return Err(IoError::new(eco_format!("decompressed block is not a multiple of element size"), None, Some(io::ErrorKind::InvalidData)));
-                    }
-                    Endian::Little.bswap(element, &mut data);
+                    bswap(&mut data[..], element)?;
                     data
                 }
                 CompressionMethod::Unknown => {

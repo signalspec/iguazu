@@ -21,6 +21,23 @@ use crate::{
 pub(crate) const HEADER_MAGIC: [u8; 8] = [ 0x00, 0x21, 0x4a, 0xd9, 0xff, 0x90, 0xba, 0xed ];
 pub(crate) const FOOTER_MAGIC: [u8; 8] = [ 0x01, 0x21, 0x4a, 0xd9, 0x01, 0x90, 0xba, 0xed ];
 
+#[derive(Debug, Clone)]
+pub struct Limits {
+    pub max_meta_bytes: u32,
+    pub max_index_bytes: u32,
+    pub max_block_bytes: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_meta_bytes: 8 * 1024 * 1024,
+            max_index_bytes: 12 * 1024 * 1024,
+            max_block_bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
 pub(crate) struct Footer {
     pub meta_len: u32,
     pub reserved: u32,
@@ -69,7 +86,7 @@ pub(crate) enum CompressionMethod {
     Unknown,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum IndexCompressionMethod {
     #[default]
@@ -84,7 +101,7 @@ pub(crate) struct StreamMeta {
     #[serde(alias = "element_type")] // Pre-0.1
     pub element: ElementSize,
     #[serde(alias = "block_size")] // Pre-0.1
-    pub block: usize,
+    pub block: u32,
     pub compress: CompressionMethod,
 
     #[serde(alias = "root")]
@@ -102,14 +119,16 @@ impl EntityData for StreamMeta {}
 
 pub struct IzsFile {
     file: Arc<dyn ReadableFile>,
+    limits: Limits,
     tail: Vec<u8>,
     file_size: u64,
 }
 
 impl IzsFile {
     pub async fn new(file: Arc<dyn ReadableFile>) -> Result<Self, ImportError> {
+        let limits = Limits::default();
         let (tail, file_size) = file.clone().read_at_end(1024 * 1024).await?;
-        let s = Self { file, tail, file_size };
+        let s = Self { file, limits, tail, file_size };
         s.footer()?;
         Ok(s)
     }
@@ -121,9 +140,14 @@ impl IzsFile {
     pub(crate) async fn read_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, IoError> {
         let tail_offset = self.file_size.saturating_sub(self.tail.len() as u64);
         if let Some(pos) = offset.checked_sub(tail_offset) {
-            debug!("Reading {len} bytes at {offset} from tail (pos {pos})");
-            let end = (self.tail.len() as u64).min(pos + len as u64) as usize;
-            return Ok(self.tail[pos as usize..end].to_vec());
+            if let Ok(pos) = usize::try_from(pos) && pos < self.tail.len() {
+                let end = self.tail.len().min(pos.saturating_add(len));
+                debug!("Reading {len} bytes at {offset} from tail (pos {pos})");
+                return Ok(self.tail[pos..end].to_vec());
+            } else {
+                debug!("Reading {len} bytes at {offset} from EOF");
+                return Ok(Vec::new());
+            }
         }
 
         self.file.clone().read_at(offset, len).await
@@ -143,10 +167,14 @@ impl IzsFile {
             return Err(ImportError::InvalidFile("File uses unknown features".to_string()));
         }
 
-        let meta_pos = self.file_size.checked_sub(Footer::LEN as u64 + footer.meta_len as u64)
+        if footer.meta_len > self.limits.max_meta_bytes {
+            return Err(ImportError::InvalidFile(format!("Metadata compressed size {} exceeds limit {}", footer.meta_len, self.limits.max_meta_bytes)));
+        }
+
+        let pos = self.file_size.checked_sub(Footer::LEN as u64 + footer.meta_len as u64)
             .ok_or_else(|| ImportError::InvalidFile("Invalid metadata position".to_string()))?;
-        let meta = self.read_at(meta_pos, footer.meta_len as usize).await?;
-        let meta = zstd::bulk::decompress(&meta, 16 * 1024 * 1024)
+        let compressed = self.read_at(pos, footer.meta_len as usize).await?;
+        let meta = zstd::bulk::decompress(&compressed, self.limits.max_meta_bytes as usize)
             .map_err(|e| ImportError::InvalidFile(format!("Failed to decompress metadata: {}", e)))?;
         serde_json::from_slice(&meta).map_err(|e| ImportError::InvalidFile(format!("Invalid metadata: {}", e)))
     }
@@ -164,8 +192,28 @@ impl IzsFile {
             let pool_inner = pool.clone();
             let s = s.clone();
             pool.executor.spawn(async move {
+                if s.i_size > shared.limits.max_index_bytes {
+                    return Err(ImportError::UnsupportedFile(format!("block index size {} exceeds limit {}", s.i_size, shared.limits.max_index_bytes)));
+                }
+
+                if s.i_offset.checked_add(s.i_size as u64).is_none_or(|end| end > shared.file_size) {
+                    return Err(ImportError::InvalidFile(format!("block index points beyond file size")));
+                }
+
+                if s.block < (1<<16) || !s.block.is_power_of_two() {
+                    return Err(ImportError::InvalidFile(format!("invalid block size {}", s.block)));
+                }
+
+                if s.element.bytes_from_elements_u64(s.block as u64) > shared.limits.max_block_bytes as u64 {
+                    return Err(ImportError::UnsupportedFile(format!("block size {} * {:?} exceeds limit of {} bytes", s.block, s.element, shared.limits.max_block_bytes)));
+                }
+
+                if s.i_compress != IndexCompressionMethod::None {
+                    return Err(ImportError::UnsupportedFile("index compression is not supported".to_string()));
+                }
+
                 let index = shared.read_at(s.i_offset, s.i_size as usize).await?;
-                let block_index = BlockIndex::parse(&index);
+                let block_index = BlockIndex::parse(&index, shared.file_size, shared.limits.max_block_bytes)?;
                 let stream = IzsStream::new(shared, pool_inner, &s, block_index);
                 Ok(Arc::new(stream) as Arc<dyn Stream>)
             })
@@ -237,14 +285,14 @@ async fn write_stream(write: Arc<AsyncMutex<WriteState>>, stream: ArcStream) -> 
 
     let mut iter = stream.iter();
     loop {
-        let mut block = iter.read_to_vec(block_size).await.map_err(ExportError::Source)?;
+        let mut block = iter.read_to_vec(block_size as usize).await.map_err(ExportError::Source)?;
         Endian::Little.bswap(element, &mut block);
         let compressed_block = zstd::bulk::compress(&block, 0).unwrap();
         let offset = write.lock().await.write_block(&compressed_block).await?;
         block_index.push(offset, compressed_block.len() as u32);
         pos += element.elements_from_bytes(block.len()) as u64;
 
-        if block.len() < element.bytes_from_elements(block_size) {
+        if block.len() < element.bytes_from_elements(block_size as usize) {
             break;
         }
     }
@@ -278,6 +326,14 @@ impl BlockIndex {
         }
     }
 
+    pub fn get(&self, block_i: u64) -> Option<(u64, usize)> {
+        let block_i = usize::try_from(block_i).ok()?;
+        Some((
+            self.offsets.get(block_i).copied()?,
+            self.lengths.get(block_i).copied()? as usize,
+        ))
+    }
+
     fn push(&mut self, offset: u64, length: u32) {
         self.offsets.push(offset);
         self.lengths.push(length);
@@ -292,11 +348,27 @@ impl BlockIndex {
         }
     }
 
-    pub fn parse(data: &[u8]) -> Self {
+    pub fn parse(data: &[u8], file_size: u64, block_size_limit: u32) -> Result<Self, ImportError> {
+        if data.len() % 12 != 0 {
+            return Err(ImportError::InvalidFile("block index has invalid length".to_string()));
+        }
+
         let len = data.len() / 12;
         let offsets = data[..len * 8].as_chunks::<8>().0.iter().map(|&c| u64::from_le_bytes(c)).collect();
         let lengths = data[len * 8..][..len * 4].as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
-        Self { offsets, lengths }
+        let index = Self { offsets, lengths };
+
+        for (&offset, &length) in index.offsets.iter().zip(&index.lengths) {
+            if offset.checked_add(length as u64).is_none_or(|end| end > file_size) {
+                return Err(ImportError::InvalidFile("block position is past end of file".to_string()));
+            }
+
+            if length > block_size_limit {
+                return Err(ImportError::UnsupportedFile(format!("compressed block of {} bytes exceeds limit {}", length, block_size_limit)));
+            }
+        }
+
+        Ok(index)
     }
 }
 
