@@ -275,11 +275,10 @@ impl WriteState {
     /// they can be read out of the prefetched tail of the file.
     ///
     /// Returns the byte offset within the buffer.
-    fn add_block_index(&mut self, block_index: &BlockIndex) -> (u64, u32) {
-        let before = self.block_indexes.len() as u64;
+    fn add_block_index(&mut self, block_index: &BlockIndex) -> (u64, usize) {
+        let before = self.block_indexes.len();
         block_index.serialize_into(&mut self.block_indexes);
-        let after = self.block_indexes.len() as u64;
-        (before, (after - before) as u32)
+        (before as u64, self.block_indexes.len() - before)
     }
 }
 
@@ -295,9 +294,10 @@ async fn write_stream(write: Arc<AsyncMutex<WriteState>>, stream: ArcStream) -> 
     loop {
         let mut block = iter.read_to_vec(block_size as usize).await.map_err(ExportError::Source)?;
         Endian::Little.bswap(element, &mut block);
-        let compressed_block = zstd::bulk::compress(&block, 0).unwrap();
+        let compressed_block = zstd::bulk::compress(&block, 0).map_err(ExportError::Io)?;
         let offset = write.lock().await.write_block(&compressed_block).await?;
-        block_index.push(offset, compressed_block.len() as u32);
+        block_index.push(offset, compressed_block.len().try_into()
+            .map_err(|_| ExportError::InvalidFile("compressed block too large".to_string()))?);
         pos += element.elements_from_bytes(block.len()) as u64;
 
         if block.len() < element.bytes_from_elements(block_size as usize) {
@@ -306,6 +306,8 @@ async fn write_stream(write: Arc<AsyncMutex<WriteState>>, stream: ArcStream) -> 
     }
 
     let (i_offset, i_size) = write.lock().await.add_block_index(&block_index);
+    let i_size = u32::try_from(i_size)
+        .map_err(|_| ExportError::InvalidFile("Block index too large".to_string()))?;
 
     Ok(StreamMeta {
         element,
@@ -408,10 +410,12 @@ pub async fn export(ex: Arc<Executor<'static>>, entity: EntityStream, file: Pin<
     let meta = FileMeta {
         entity: meta_entity,
     };
-    let meta_data = serde_json::to_vec(&meta).unwrap();
-    let meta_data = zstd::bulk::compress(&meta_data, 0).unwrap();
+    let meta_data = serde_json::to_vec(&meta)
+        .map_err(|e| ExportError::InvalidFile(format!("Failed to serialize metadata: {e}")))?;
+    let meta_data = zstd::bulk::compress(&meta_data, 0).map_err(ExportError::Io)?;
     write.write_block(&meta_data).await?;
-    let meta_len = meta_data.len() as u32;
+    let meta_len = u32::try_from(meta_data.len())
+        .map_err(|_| ExportError::InvalidFile("Metadata too large".to_string()))?;
 
     // Write footer
     let footer = Footer {
