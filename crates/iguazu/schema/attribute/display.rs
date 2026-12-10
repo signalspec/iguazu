@@ -140,13 +140,13 @@ impl Field {
             .unwrap_or_else(|| match &self.kind {
                 FieldKind::Null => TimelineRow::Hidden,
                 FieldKind::BitStruct { .. } => TimelineRow::Stack,
-                FieldKind::Bits { bits: 1, .. } => TimelineRow::Logic,
-                FieldKind::Bits { .. }
+                FieldKind::Bits(f) if f.width() == 1 => TimelineRow::Logic,
+                FieldKind::Bits(_)
                 | FieldKind::Character { .. }
                 | FieldKind::Enum { .. } => TimelineRow::Trace,
                 FieldKind::Timestamp { .. } => TimelineRow::Hidden,
-                FieldKind::Int { .. }
-                | FieldKind::Signed { .. }
+                FieldKind::Int(_)
+                | FieldKind::Signed(_)
                 | FieldKind::Float32 { .. }
                 | FieldKind::Float64 { .. } => TimelineRow::YAxis,
             })

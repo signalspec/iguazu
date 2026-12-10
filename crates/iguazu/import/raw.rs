@@ -70,8 +70,8 @@ impl DataType {
 
     fn schema(&self, element: ElementSize) -> Option<EntitySchema> {
         Some(match self {
-            DataType::Binary => EntitySchema::field(Field::bits(element.bits() as u8)),
-            DataType::Logic => EntitySchema::field(Field::logic(element.bits() as u8)),
+            DataType::Binary => EntitySchema::field(Field::bits(element.into())),
+            DataType::Logic => EntitySchema::field(Field::logic(element.into())),
             DataType::Real(scalar) => EntitySchema::field(scalar.field(element)?),
             DataType::Complex(scalar) => EntitySchema::complex(scalar.field(element)?),
         })
@@ -81,8 +81,8 @@ impl DataType {
 impl ScalarType {
     fn field(&self, element: ElementSize) -> Option<Field> {
         Some(match self {
-            ScalarType::Unsigned => Field::unsigned(element.bits() as u8),
-            ScalarType::Signed => Field::signed(element.bits() as u8),
+            ScalarType::Unsigned => Field::unsigned(element.into()),
+            ScalarType::Signed => Field::signed(element.into()),
             ScalarType::Float => Field::float(element.bits() as u8)?,
         })
     }
@@ -336,14 +336,14 @@ fn test_import_u16() {
     use bytemuck::cast_slice;
     use async_executor::Executor;
     use futures_lite::future::block_on;
-    use crate::schema::FieldKind;
+    use crate::schema::{BitField, FieldKind};
     use crate::storage::MemoryStorage;
 
     let file = Arc::new(cast_slice::<u16, u8>(&[1000, 2000, 3000, 4000, 5000]).to_vec());
     let importer = RawImporter::new(file, ElementSize::U16, DataType::Real(ScalarType::Unsigned));
 
     let schema = block_on(importer.load_schema()).unwrap();
-    assert!(matches!(schema, crate::schema::Entity::Data { field: Field { kind: FieldKind::Int { bits: 16, .. }, .. }, .. }));
+    assert!(matches!(schema, crate::schema::Entity::Data { field: Field { kind: FieldKind::Int(f), .. }, .. } if f == BitField::U16));
 
     let storage = Arc::new(MemoryStorage) as Arc<dyn Storage + 'static>;
     let executor = Arc::new(Executor::new());

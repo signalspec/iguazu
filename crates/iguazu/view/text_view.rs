@@ -168,26 +168,27 @@ impl std::fmt::Display for FormatValue<'_, '_> {
 fn test_textview() {
     use crate::storage::MemoryStream;
     use crate::stream::ArcStream;
+    use crate::schema::BitField;
     use std::task::Waker;
 
     let mut vm = super::ViewManager::new();
     vm.begin(&Waker::noop().clone());
 
     let bits = EntityStream::field_data(
-        FieldKind::Bits { pos: 0, bits: 2 }, MemoryStream::new::<u8>(&[0b10, 0b01, 0b00]),
+        FieldKind::Bits(BitField::new(0, 2).unwrap()), MemoryStream::new::<u8>(&[0b10, 0b01, 0b00]),
     );
 
     let ints = EntityStream::field_data(
-        FieldKind::Int { pos: 0, bits: 8 }, MemoryStream::new::<u8>(&[1, 10, 99, 123]),
+        FieldKind::Int(BitField::U8), MemoryStream::new::<u8>(&[1, 10, 99, 123]),
     );
 
     let scaled_ints = EntityStream::field_data(
-        FieldKind::Int { pos: 0, bits: 8 },
+        FieldKind::Int(BitField::U8),
         MemoryStream::new::<u8>(&[1, 10, 99, 123]),
     ).with_attribute(crate::schema::attribute::core::NUMBER_SCALE, 0.01);
 
     let signed_ints = EntityStream::field_data(
-        FieldKind::Signed { pos: 0, bits: 16 }, MemoryStream::new::<i16>(&[-10, 456, -1280, 9999]),
+        FieldKind::Signed(BitField::U16), MemoryStream::new::<i16>(&[-10, 456, -1280, 9999]),
     );
 
     let floats = EntityStream::field_data(

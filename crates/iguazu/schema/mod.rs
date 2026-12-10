@@ -7,11 +7,12 @@ use futures_lite::{StreamExt, future};
 use indexmap::IndexMap;
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
-use num_traits::Zero;
 
 pub mod attribute;
 pub use attribute::AttributeMap;
 
+mod bit_field;
+pub use bit_field::BitField;
 pub mod fmt;
 
 pub mod json_virtual;
@@ -130,11 +131,9 @@ pub struct Field {
 #[serde(tag = "type", rename_all="snake_case")]
 pub enum FieldKind {
     Null,
-    Bits {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8,
-        bits: u8,
-    },
+    Bits(BitField),
+    Int(BitField),
+    Signed(BitField),
     Character {
         #[serde(default, skip_serializing)]
         pos: MustBeZero
@@ -142,16 +141,6 @@ pub enum FieldKind {
     Timestamp {
         #[serde(default, skip_serializing)]
         pos: MustBeZero,
-    },
-    Int {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8,
-        bits: u8,
-    },
-    Signed {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8,
-        bits: u8,
     },
     Float32 {
         #[serde(default, skip_serializing)]
@@ -162,9 +151,8 @@ pub enum FieldKind {
         pos: MustBeZero,
     },
     Enum {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8,
-        bits: u8,
+        #[serde(flatten)]
+        tag: BitField,
         values: Vec<EcoString>,
         #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
         variants: IndexMap<EcoString, Field>,
@@ -178,17 +166,14 @@ impl FieldKind {
     pub fn mask(&self) -> u64 {
         match *self {
             FieldKind::Null => 0,
-            FieldKind::Bits { pos, bits, .. }
-            | FieldKind::Int { pos, bits, .. }
-            | FieldKind::Signed { pos, bits, .. } => ((1u64 << bits) - 1) << pos,
+            FieldKind::Bits(f) | FieldKind::Int(f) | FieldKind::Signed(f) => f.mask(),
             FieldKind::Character { pos: MustBeZero } => u8::MAX as u64,
             FieldKind::Timestamp { pos: MustBeZero } => u64::MAX,
             FieldKind::Float32 { pos: MustBeZero } => u32::MAX as u64,
             FieldKind::Float64 { pos: MustBeZero } => u64::MAX,
-            FieldKind::Enum { pos, bits, ref variants, .. } => {
-                let tag_mask = ((1u64 << bits) - 1) << pos;
+            FieldKind::Enum { tag, ref variants, .. } => {
                 let inner_mask = variants.values().map(|v| v.kind.mask()).fold(0, |a, b| a | b);
-                tag_mask | inner_mask
+                tag.mask() | inner_mask
             }
             FieldKind::BitStruct { ref children } => {
                 children.values().map(|f| f.kind.mask()).fold(0, |a, b| a | b)
@@ -225,40 +210,40 @@ impl Field {
         Field { kind, attributes: Default::default() }
     }
 
-    pub fn bits(bits: u8) -> Self {
-        Self::new(FieldKind::Bits { pos: 0, bits })
+    pub fn bits(bits: BitField) -> Self {
+        Self::new(FieldKind::Bits(bits))
     }
 
     pub fn byte() -> Self {
-        Self::bits(8)
+        Self::bits(BitField::U8)
     }
 
     pub fn r#enum(values: impl IntoIterator<Item = EcoString>) -> Self {
         let values: Vec<_> = values.into_iter().collect();
-        let bits = (usize::BITS - values.len().leading_zeros()) as u8;
-        Self::new(FieldKind::Enum { pos: 0, bits, values, variants: Default::default() })
+        let bits = (usize::BITS - values.len().leading_zeros()).max(1) as u8;
+        Self::new(FieldKind::Enum { tag: BitField::new(0, bits).unwrap(), values, variants: Default::default() })
     }
 
     pub fn character() -> Self {
         Self::new(FieldKind::Character { pos: MustBeZero })
     }
 
-    pub fn logic(bits: u8) -> Field {
-        let children = (0..bits).map(|b| (
+    pub fn logic(bits: BitField) -> Field {
+        let children = bits.range().map(|b| (
             eco_format!("bit{b}"),
-            Field::new(FieldKind::Bits { bits: 1, pos: b })
+            Field::new(FieldKind::Bits(BitField::new(b, 1).unwrap()))
                 .with_attribute(attribute::display::COLOR, attribute::display::AccentColor::from_bit_position(b))
         )).collect();
 
         Field::new(FieldKind::BitStruct { children })
     }
 
-    pub fn unsigned(bits: u8) -> Self {
-        Self::new(FieldKind::Int { pos: 0, bits })
+    pub fn unsigned(bits: BitField) -> Self {
+        Self::new(FieldKind::Int(bits))
     }
 
-    pub fn signed(bits: u8) -> Self {
-        Self::new(FieldKind::Signed { pos: 0, bits })
+    pub fn signed(bits: BitField) -> Self {
+        Self::new(FieldKind::Signed(bits))
     }
 
     pub fn float32() -> Self {
@@ -564,12 +549,12 @@ impl<D: EntityData> Entity<D, StoredSummaryMap<D>> {
 }
 
 impl EntitySchema {
-    pub fn bits(bits: u8) -> Self {
-        Self::field(FieldKind::Bits { bits, pos: 0 })
+    pub fn bits(bits: BitField) -> Self {
+        Self::field(FieldKind::Bits(bits))
     }
 
     pub fn bytes() -> Self {
-        Self::field(FieldKind::Bits { bits: 8, pos: 0 })
+        Self::field(FieldKind::Bits(BitField::U8))
     }
 
     pub fn field(field: impl Into<Field>) -> Self {

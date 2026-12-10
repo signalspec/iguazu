@@ -45,9 +45,9 @@ impl<'a> NumberView<'a> {
         let offset = field.number_offset();
 
         let format = match field.kind {
-            FieldKind::Int { pos: 0, .. } => Some(Format::UInt { scale, offset }),
-            FieldKind::Signed { pos: 0, bits } => Some(Format::SInt { shift: 64 - bits, scale, offset }),
-            FieldKind::Float32 { pos: MustBeZero }=> Some(Format::F32 { scale, offset }),
+            FieldKind::Int(f) if f.pos() == 0 => Some(Format::UInt { scale, offset }),
+            FieldKind::Signed(f) if f.pos() == 0 => Some(Format::SInt { shift: 64 - f.width(), scale, offset }),
+            FieldKind::Float32 { pos: MustBeZero } => Some(Format::F32 { scale, offset }),
             FieldKind::Float64 { pos: MustBeZero } => Some(Format::F64 { scale, offset }),
             FieldKind::Timestamp { pos: MustBeZero } => {
                 Some(Format::UInt { scale, offset: 0.0 })

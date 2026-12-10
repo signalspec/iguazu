@@ -1,5 +1,5 @@
 use egui::{Button, Layout, RichText, Ui, Vec2};
-use iguazu::{schema::{Entity, EntityStream, Field, FieldKind, MustBeZero}, storage::MemoryStream, stream::ArcStream};
+use iguazu::{schema::{BitField, Entity, EntityStream, Field, FieldKind, MustBeZero}, storage::MemoryStream, stream::ArcStream};
 use iguazu_egui::ViewerContext;
 
 use crate::centered_box;
@@ -52,10 +52,10 @@ fn generate_demo_entity() -> EntityStream {
     let digital = Entity::Data{
         field: Field::new(FieldKind::BitStruct {
             children: FromIterator::from_iter([
-                ("bit0".into(), Field::new(FieldKind::Bits { pos: 0, bits: 1 }).with_attribute(COLOR, AccentColor::Red)),
-                ("bit1".into(), Field::new(FieldKind::Bits { pos: 1, bits: 1 }).with_attribute(COLOR, AccentColor::Orange)),
-                ("bit2".into(), Field::new(FieldKind::Bits { pos: 2, bits: 1 }).with_attribute(COLOR, AccentColor::Yellow)),
-                ("bit3".into(), Field::new(FieldKind::Bits { pos: 3, bits: 1 }).with_attribute(COLOR, AccentColor::Green)),
+                ("bit0".into(), Field::bits(BitField::new(0, 1).unwrap()).with_attribute(COLOR, AccentColor::Red)),
+                ("bit1".into(), Field::bits(BitField::new(1, 1).unwrap()).with_attribute(COLOR, AccentColor::Orange)),
+                ("bit2".into(), Field::bits(BitField::new(2, 1).unwrap()).with_attribute(COLOR, AccentColor::Yellow)),
+                ("bit3".into(), Field::bits(BitField::new(3, 1).unwrap()).with_attribute(COLOR, AccentColor::Green)),
             ])
         }),
         data: MemoryStream::new(&(0..255u8).collect::<Vec<u8>>()) as ArcStream,

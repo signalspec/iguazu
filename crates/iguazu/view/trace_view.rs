@@ -157,7 +157,7 @@ fn test_traceview() {
     use std::task::Waker;
     use std::sync::Arc;
     use futures_lite::future::block_on;
-    use crate::{stream::ArcStream, schema::{Entity, FieldKind, EntityStream, Field}, storage::{Storage, MemoryStorage, MemoryStreamWriter}, send::Executor};
+    use crate::{stream::ArcStream, schema::{Entity, FieldKind, EntityStream, Field, BitField}, storage::{Storage, MemoryStorage, MemoryStreamWriter}, send::Executor};
 
     env_logger::builder().is_test(true).filter_module("iguazu", log::LevelFilter::Debug).try_init().ok();
 
@@ -174,7 +174,7 @@ fn test_traceview() {
     let stream: ArcStream = writer.stream().clone();
     drop(writer);
 
-    let field = &Field::bits(1);
+    let field = &Field::bits(BitField::new(0, 1).unwrap());
     let empty_summaries = Default::default();
     let trace_view = TraceView::new(&vm, FieldRef { data: &stream, field, summaries: &empty_summaries });
 
@@ -196,7 +196,7 @@ fn test_traceview() {
 
     let executor = Arc::new(Executor::new());
     let storage = Arc::new(MemoryStorage) as Arc<dyn Storage>;
-    let mut entity = EntityStream::field_data(FieldKind::Bits { pos: 0, bits: 8 }, stream);
+    let mut entity = EntityStream::field_data(FieldKind::Bits(BitField::U8), stream);
 
     block_on(executor.run(entity.build_summaries(&executor, &storage))).unwrap();
 
@@ -239,7 +239,7 @@ fn test_traceview() {
 
 #[test]
 fn test_traceview_zoom() {
-    use crate::{ schema::{Entity, EntityStream, FieldKind, Field}, storage::{MemoryStorage, MemoryStream, Storage} };
+    use crate::{ schema::{Entity, EntityStream, FieldKind, Field, BitField}, storage::{MemoryStorage, MemoryStream, Storage} };
     use std::task::Waker;
     use std::sync::Arc;
     use crate::send::Executor;
@@ -256,13 +256,13 @@ fn test_traceview_zoom() {
     input[45678] = 1;
     input[76543..77777].fill(2);
     let stream = MemoryStream::new(&input[..]);
-    let mut entity = EntityStream::field_data(FieldKind::Bits { pos: 0, bits: 8 }, stream);
+    let mut entity = EntityStream::field_data(FieldKind::Bits(BitField::U8), stream);
     block_on(executor.run(entity.build_summaries(&executor, &storage))).unwrap();
 
     let Entity::Data { data, summaries, .. } = &entity else { unreachable!() };
     assert_eq!(summaries.get("bit_and_or").unwrap().levels(), (input.len() / 1024).ilog2() as usize);
 
-    let field = Field::bits(1);
+    let field = Field::bits(BitField::new(0, 1).unwrap());
     let trace_view = TraceView::new(&vm, FieldRef { data: &data, field: &field, summaries: &summaries });
 
     let scan = |mask, min_width, range| {

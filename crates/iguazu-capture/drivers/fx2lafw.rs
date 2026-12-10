@@ -1,8 +1,9 @@
 use std::{borrow::Cow, fmt::{Display, Write}, hash::{DefaultHasher, Hash, Hasher}, sync::Arc};
 use async_executor::Task;
-use iguazu::send::Executor;
+use iguazu::{schema::BitField, send::Executor};
 use ecow::{EcoString, eco_format};
 #[allow(unused_imports)] use itertools::Itertools;
+use itertools::izip;
 use nusb::DeviceInfo;
 use fx2la::SampleRate;
 use iguazu::{
@@ -133,10 +134,12 @@ impl DeviceSession for Fx2lafwSession {
     fn start_capture(&self, executor: &Arc<Executor<'static>>, storage: &Arc<dyn Storage>) -> Result<(EntityStream, Task<Result<(), CaptureError>>), CaptureError> {
         let mut writer = storage.create_stream(ElementSize::U8);
         let data = writer.stream().clone() as ArcStream;
-        let fields = self.channel_names.iter().enumerate().filter(|(_, name)| !name.is_empty()).map(|(i, name)| {
-            let field = Field::new(FieldKind::Bits { pos: i as u8, bits: 1 })
-                .with_attribute(attribute::display::COLOR, attribute::display::AccentColor::from_bit_position(i as u8));
-            (name.clone(), field)
+        let fields = izip!(0u8.., &self.channel_names, BitField::single_bit_fields())
+            .filter(|(_, name, _)| !name.is_empty())
+            .map(|(pos, name, bit_field)| {
+                let field = Field::new(FieldKind::Bits(bit_field))
+                    .with_attribute(attribute::display::COLOR, attribute::display::AccentColor::from_bit_position(pos));
+                (name.clone(), field)
         }).collect();
         let field = Field::new(FieldKind::BitStruct { children: fields })
             .with_attribute(attribute::core::TIME_RATE, self.rate.as_hz() as f64)

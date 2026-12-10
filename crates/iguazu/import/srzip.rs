@@ -4,7 +4,7 @@ use ecow::{EcoString, eco_format};
 use async_executor::Task;
 
 use crate::ElementSize;
-use crate::schema::{Entity, EntityStream, Field, FieldKind, Ignored, MustBeZero, attribute};
+use crate::schema::{BitField, Entity, EntityStream, Field, FieldKind, MustBeZero, Ignored, attribute};
 use crate::storage::srzip::SrZipStream;
 use crate::stream::Stream;
 use crate::{io::{ReadableFile, zip::{load_zip_file, ZipEntry}}, schema::EntitySchema, storage::{Pool, Storage}, send::BoxFuture};
@@ -121,11 +121,11 @@ fn make_digital_entity<D, S: Default>(
     device: &Metadata,
     make_stream: &mut impl FnMut(ElementSize, &str) -> Result<D, ImportError>
 ) -> Result<Entity<D, S>, ImportError> {
-    let children = device.digital_channels.iter().map(|(id, name)| {
-        let pos = id.saturating_sub(1);
-        let field = Field::new(FieldKind::Bits { pos, bits: 1 })
+    let children = device.digital_channels.iter().filter_map(|(id, name)| {
+        let pos = id.checked_sub(1)?;
+        let field = Field::bits(BitField::new(pos, 1)?)
             .with_attribute(attribute::display::COLOR, attribute::display::AccentColor::from_bit_position(pos));
-        (EcoString::from(name), field)
+        Some((EcoString::from(name), field))
     }).collect();
 
     let field = Field::new(FieldKind::BitStruct { children })
@@ -287,8 +287,8 @@ mod tests {
                 panic!("expected `BitStruct` field kind");
             };
             assert_eq!(children.len(), 2);
-            assert!(matches!(children.get("sda").unwrap().kind, FieldKind::Bits { pos: 0, bits: 1 }));
-            assert!(matches!(children.get("scl").unwrap().kind, FieldKind::Bits { pos: 1, bits: 1 }));
+            assert!(matches!(children.get("sda").unwrap().kind, FieldKind::Bits(f) if f == BitField::new(0, 1).unwrap()));
+            assert!(matches!(children.get("scl").unwrap().kind, FieldKind::Bits(f) if f == BitField::new(1, 1).unwrap()));
             assert_eq!(schema_field.attribute(TIME_RATE), Some(8_000_000.0));
             data
         }
