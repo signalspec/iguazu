@@ -1,5 +1,5 @@
 use std::range::Range;
-use crate::{Idx, schema::{Entity, EntityStream, Field, FieldKind}, time::{Time, TimeRange}};
+use crate::{Idx, schema::{Entity, EntityStream, Field, FieldKind, MustBeZero}, time::{Time, TimeRange}};
 
 use super::{ViewManager, TimestampView, timestamp_view::SkipResult};
 
@@ -15,7 +15,7 @@ impl<'v> EventView<'v> {
 
         let Entity::Tuple { inner, .. } = &entity else { return None };
 
-        let Entity::Data { field: field @ Field { kind: FieldKind::Timestamp, .. }, data, summaries } = &**inner else {
+        let Entity::Data { field: field @ Field { kind: FieldKind::Timestamp { pos: MustBeZero }, .. }, data, summaries } = &**inner else {
             return None;
         };
 
@@ -177,7 +177,7 @@ fn test_event_view() {
     ]);
 
     let ts = EntityStream::field_data(
-        FieldKind::Timestamp, data
+        FieldKind::Timestamp { pos: MustBeZero }, data
     ).with_attribute(crate::schema::attribute::core::TIME_TICK, 1e6);
 
     let tuple = EntityStream::tuple(ts, vec!["start".into(), "end".into()]);

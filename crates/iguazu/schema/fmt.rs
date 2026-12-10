@@ -3,17 +3,17 @@ use std::{fmt::{Formatter, Write}, time::Duration};
 use ecow::EcoString;
 use jiff::ZonedDateTime;
 
-use crate::{schema::{attribute::core::TimeDisplay, Field, FieldKind}, time::Time};
+use crate::{schema::{Field, FieldKind, MustBeZero, attribute::core::TimeDisplay}, time::Time};
 pub struct TextFormat(Vec<Element>);
 
 enum Element {
     Literal(EcoString),
     Bin { pos: u8, bits: u8 },
     Hex { pos: u8, bits: u8 },
-    Character { pos: u8 },
+    Character,
     Unsigned { pos: u8, bits: u8, offset: f64, scale: f64 },
     Signed { pos: u8, bits: u8, offset: f64, scale: f64 },
-    Float32 { pos: u8 },
+    Float32,
     Float64,
     TimestampAbsolute { epoch: ZonedDateTime, period: Time },
     TimestampRelative { period: Time },
@@ -87,7 +87,7 @@ impl TextFormat {
                     let scale = spec.number_scale();
                     components.push(Element::Signed { pos, bits, offset, scale })
                 }
-                FieldKind::Timestamp => {
+                FieldKind::Timestamp { pos: MustBeZero } => {
                     match spec.time_display() {
                         TimeDisplay::Iso => {
                             if let Some(epoch) = spec.time_epoch() && let Some(period) = spec.time_rate_as_period() {
@@ -109,11 +109,11 @@ impl TextFormat {
                         }
                     }
                 }
-                FieldKind::Float32 { pos } => {
+                FieldKind::Float32 { pos: MustBeZero } => {
                     // TODO: precision
-                    components.push(Element::Float32 { pos })
+                    components.push(Element::Float32)
                 }
-                FieldKind::Float64 => {
+                FieldKind::Float64 { pos: MustBeZero } => {
                     // TODO: precision
                     components.push(Element::Float64)
                 }
@@ -129,8 +129,8 @@ impl TextFormat {
                         .collect();
                     components.push(Element::Enum { pos, bits, inner });
                 }
-                FieldKind::Character { pos } => {
-                    components.push(Element::Character { pos });
+                FieldKind::Character { pos: MustBeZero } => {
+                    components.push(Element::Character);
                 }
                 FieldKind::BitStruct { .. } => {}
             }
@@ -159,9 +159,8 @@ impl TextFormat {
                     let i = extract(val, pos, bits);
                     write!(fmt, "{}", (i as f64) * scale + offset)?
                 }
-                Element::Character { pos } => {
-                    let i = extract(val, pos, 8);
-                    write!(fmt, "{}", (i as u8).escape_ascii())?;
+                Element::Character => {
+                    write!(fmt, "{}", (val as u8).escape_ascii())?;
                 }
                 Element::Signed { pos, bits, scale, offset } => {
                     let i = extract(val, pos, bits);
@@ -169,9 +168,8 @@ impl TextFormat {
                     let s = ((i << a) as i64) >> a;
                     write!(fmt, "{}", (s as f64) * scale + offset)?;
                 }
-                Element::Float32 { pos } => {
-                    let i = extract(val, pos, 32);
-                    write!(fmt, "{}", f32::from_bits(i as u32))?;
+                Element::Float32 => {
+                    write!(fmt, "{}", f32::from_bits(val as u32))?;
                 }
                 Element::Float64 => {
                     write!(fmt, "{}", f64::from_bits(val))?;
@@ -241,7 +239,7 @@ fn test_textformat() {
     );
 
     assert_eq!(
-        TextFormat::new(&Field::new(FieldKind::Float32 { pos: 0 })).format(3333.25f32.to_bits() as u64).to_string(),
+        TextFormat::new(&Field::new(FieldKind::Float32 { pos: MustBeZero })).format(3333.25f32.to_bits() as u64).to_string(),
         "3333.25"
     );
 

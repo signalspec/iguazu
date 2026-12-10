@@ -144,11 +144,11 @@ impl Field {
                 FieldKind::Bits { .. }
                 | FieldKind::Character { .. }
                 | FieldKind::Enum { .. } => TimelineRow::Trace,
-                FieldKind::Timestamp => TimelineRow::Hidden,
+                FieldKind::Timestamp { .. } => TimelineRow::Hidden,
                 FieldKind::Int { .. }
                 | FieldKind::Signed { .. }
                 | FieldKind::Float32 { .. }
-                | FieldKind::Float64 => TimelineRow::YAxis,
+                | FieldKind::Float64 { .. } => TimelineRow::YAxis,
             })
     }
 }

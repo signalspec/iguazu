@@ -1,5 +1,5 @@
 use egui::{Button, Layout, RichText, Ui, Vec2};
-use iguazu::{schema::{Entity, EntityStream, Field, FieldKind}, storage::MemoryStream, stream::ArcStream};
+use iguazu::{schema::{Entity, EntityStream, Field, FieldKind, MustBeZero}, storage::MemoryStream, stream::ArcStream};
 use iguazu_egui::ViewerContext;
 
 use crate::centered_box;
@@ -41,7 +41,7 @@ fn generate_demo_entity() -> EntityStream {
     use iguazu::schema::attribute::{core::{TIME_RATE, NUMBER_MIN, NUMBER_MAX}, display::{ LAYOUT, COLOR, AccentColor, Layout }};
 
     let analog = Entity::Data {
-        field: Field::new(FieldKind::Float32 { pos: 0 }),
+        field: Field::new(FieldKind::Float32 { pos: MustBeZero }),
         data: MemoryStream::new(&(0..1000).map(|i| (i as f32 * 0.01).sin()).collect::<Vec<f32>>()) as ArcStream,
         summaries: Default::default(),
     }.with_attribute(TIME_RATE, 100.0)

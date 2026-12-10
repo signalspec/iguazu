@@ -568,7 +568,7 @@ fn test_csv() {
         EntitySchema::Group { children, ..} => children,
         _ => panic!("expected record"),
     };
-    assert!(matches!(record_fields["timestamp"], Entity::Data { field: Field { kind: FieldKind::Timestamp, ..}, ..}));
+    assert!(matches!(record_fields["timestamp"], Entity::Data { field: Field { kind: FieldKind::Timestamp { .. }, ..}, ..}));
     assert!(matches!(record_fields["value"], Entity::Data { field: Field { kind: FieldKind::Float32 { .. }, ..}, ..}));
     assert!(matches!(record_fields["enum"], Entity::Data { field: Field { kind: FieldKind::Enum { ref values, .. }, ..}, ..} if values == &["a", "b"]));
     assert!(matches!(record_fields["str"], Entity::VariableArray { ..}));

@@ -4,7 +4,7 @@ use std::fmt::{Formatter, Write};
 use arrayvec::ArrayVec;
 use ecow::EcoString;
 
-use crate::{ElementSize, Idx, IdxRange, schema::{Entity, EntityStream, FieldKind, fmt::TextFormat }, stream::StreamState};
+use crate::{ElementSize, Idx, IdxRange, schema::{Entity, EntityStream, FieldKind, MustBeZero, fmt::TextFormat }, stream::StreamState};
 
 use super::{IntView, ViewManager};
 use crate::util::utf8::DisplayUtf8Lossy;
@@ -77,7 +77,7 @@ impl<'a> TextView<'a> {
                     let element = match **inner {
                         Entity::Data { data: ref inner_data, ref field, .. } => {
                             match field.kind {
-                                FieldKind::Character { pos: 0 } => {
+                                FieldKind::Character { pos: MustBeZero } => {
                                     let chars = IntView::new_from_stream(vm, inner_data);
                                     if chars.desc().element_size == ElementSize::U8 {
                                         Element::Utf8Str { ends, chars }
@@ -191,11 +191,11 @@ fn test_textview() {
     );
 
     let floats = EntityStream::field_data(
-        FieldKind::Float32 { pos: 0 }, MemoryStream::new::<f32>(&[3333.25, 12.0, 0.5]),
+        FieldKind::Float32 { pos: MustBeZero }, MemoryStream::new::<f32>(&[3333.25, 12.0, 0.5]),
     );
 
     let chars = EntityStream::field_data(
-        FieldKind::Character { pos: 0 }, MemoryStream::new::<u8>(b"abc1234"),
+        FieldKind::Character { pos: MustBeZero }, MemoryStream::new::<u8>(b"abc1234"),
     );
 
     let strings = Entity::VariableArray {

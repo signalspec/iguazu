@@ -136,10 +136,13 @@ pub enum FieldKind {
         bits: u8,
     },
     Character {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8
+        #[serde(default, skip_serializing)]
+        pos: MustBeZero
     },
-    Timestamp,
+    Timestamp {
+        #[serde(default, skip_serializing)]
+        pos: MustBeZero,
+    },
     Int {
         #[serde(default, skip_serializing_if = "Zero::is_zero")]
         pos: u8,
@@ -151,10 +154,13 @@ pub enum FieldKind {
         bits: u8,
     },
     Float32 {
-        #[serde(default, skip_serializing_if = "Zero::is_zero")]
-        pos: u8
+        #[serde(default, skip_serializing)]
+        pos: MustBeZero
     },
-    Float64,
+    Float64 {
+        #[serde(default, skip_serializing)]
+        pos: MustBeZero,
+    },
     Enum {
         #[serde(default, skip_serializing_if = "Zero::is_zero")]
         pos: u8,
@@ -175,10 +181,10 @@ impl FieldKind {
             FieldKind::Bits { pos, bits, .. }
             | FieldKind::Int { pos, bits, .. }
             | FieldKind::Signed { pos, bits, .. } => ((1u64 << bits) - 1) << pos,
-            FieldKind::Character { pos, .. } => 0xFF << pos,
-            FieldKind::Timestamp { .. } => u64::MAX,
-            FieldKind::Float32 { pos } => (u32::MAX as u64) << pos,
-            FieldKind::Float64 => u64::MAX,
+            FieldKind::Character { pos: MustBeZero } => u8::MAX as u64,
+            FieldKind::Timestamp { pos: MustBeZero } => u64::MAX,
+            FieldKind::Float32 { pos: MustBeZero } => u32::MAX as u64,
+            FieldKind::Float64 { pos: MustBeZero } => u64::MAX,
             FieldKind::Enum { pos, bits, ref variants, .. } => {
                 let tag_mask = ((1u64 << bits) - 1) << pos;
                 let inner_mask = variants.values().map(|v| v.kind.mask()).fold(0, |a, b| a | b);
@@ -192,6 +198,19 @@ impl FieldKind {
 
     pub fn element_size(&self) -> ElementSize {
         ElementSize::from_bits((u64::BITS - self.mask().leading_zeros()) as u8).unwrap()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MustBeZero;
+
+impl<'de> Deserialize<'de> for MustBeZero {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if u8::deserialize(deserializer)? == 0 {
+            Ok(MustBeZero)
+        } else {
+            Err(serde::de::Error::custom("must be 0 if present"))
+        }
     }
 }
 
@@ -221,7 +240,7 @@ impl Field {
     }
 
     pub fn character() -> Self {
-        Self::new(FieldKind::Character { pos: 0 })
+        Self::new(FieldKind::Character { pos: MustBeZero })
     }
 
     pub fn logic(bits: u8) -> Field {
@@ -243,11 +262,11 @@ impl Field {
     }
 
     pub fn float32() -> Self {
-        Self::new(FieldKind::Float32 { pos: 0 })
+        Self::new(FieldKind::Float32 { pos: MustBeZero })
     }
 
     pub fn float64() -> Self {
-        Self::new(FieldKind::Float64)
+        Self::new(FieldKind::Float64 { pos: MustBeZero })
     }
 
     pub fn float(bits: u8) -> Option<Self> {
@@ -259,7 +278,7 @@ impl Field {
     }
 
     pub fn timestamp(tick: f64, epoch: Option<ZonedDateTime>) -> Self {
-        Self::new(FieldKind::Timestamp)
+        Self::new(FieldKind::Timestamp { pos: MustBeZero })
             .with_attribute(attribute::core::TIME_TICK, tick)
             .with_attribute_opt(attribute::core::TIME_EPOCH, epoch)
     }

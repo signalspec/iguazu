@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use ecow::EcoString;
 use jiff::{Timestamp, civil::DateTime, fmt::temporal::Pieces, tz::TimeZone};
 
-use crate::{ElementSize, import::ImportError, schema::{Entity, EntitySchema, EntityStream, Field, FieldKind, Ignored, attribute}, storage::MemoryStreamWriter, stream::Stream};
+use crate::{ElementSize, import::ImportError, schema::{Entity, EntitySchema, EntityStream, Field, FieldKind, Ignored, MustBeZero, attribute}, storage::MemoryStreamWriter, stream::Stream};
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TimeUnit {
@@ -64,7 +64,7 @@ impl ColumnParser {
         Ok(match schema {
             Entity::Data { data: Ignored, field, .. } => {
                 let (data, parser) = match field.kind {
-                    FieldKind::Float32 { pos: 0 } => {
+                    FieldKind::Float32 { pos: MustBeZero } => {
                         let writer = MemoryStreamWriter::new(ElementSize::U32);
                         let data = writer.stream().clone() as Arc<dyn Stream>;
                         (data, ColumnParser::Float32(writer))
@@ -74,7 +74,7 @@ impl ColumnParser {
                         let data = writer.stream().clone() as Arc<dyn Stream>;
                         (data, ColumnParser::Enum8 { values: values.clone(), writer })
                     }
-                    FieldKind::Timestamp => {
+                    FieldKind::Timestamp { pos: MustBeZero } => {
                         let writer = MemoryStreamWriter::new(ElementSize::U64);
                         let data = writer.stream().clone() as Arc<dyn Stream>;
 
@@ -109,7 +109,7 @@ impl ColumnParser {
                         let ends_stream = ends.stream().clone() as Arc<dyn Stream>;
 
                         let (data, parser) = match &field.kind {
-                            FieldKind::Character { pos: 0 } => {
+                            FieldKind::Character { pos: MustBeZero } => {
                                 let chars = MemoryStreamWriter::new(ElementSize::U8);
                                 let data = chars.stream().clone() as Arc<dyn Stream>;
                                 (data, ColumnParser::String { ends, chars })

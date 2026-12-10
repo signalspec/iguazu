@@ -1,7 +1,7 @@
 use bytemuck::Pod;
 use num_traits::AsPrimitive;
 
-use crate::{ElementSize, Idx, IdxRange, schema::{Field, FieldKind}, stream::{ArcStream, StreamState}};
+use crate::{ElementSize, Idx, IdxRange, schema::{Field, FieldKind, MustBeZero}, stream::{ArcStream, StreamState}};
 
 use super::{IntView, ViewManager};
 
@@ -47,9 +47,9 @@ impl<'a> NumberView<'a> {
         let format = match field.kind {
             FieldKind::Int { pos: 0, .. } => Some(Format::UInt { scale, offset }),
             FieldKind::Signed { pos: 0, bits } => Some(Format::SInt { shift: 64 - bits, scale, offset }),
-            FieldKind::Float32 { pos: 0 }=> Some(Format::F32 { scale, offset }),
-            FieldKind::Float64 => Some(Format::F64 { scale, offset }),
-            FieldKind::Timestamp => {
+            FieldKind::Float32 { pos: MustBeZero }=> Some(Format::F32 { scale, offset }),
+            FieldKind::Float64 { pos: MustBeZero } => Some(Format::F64 { scale, offset }),
+            FieldKind::Timestamp { pos: MustBeZero } => {
                 Some(Format::UInt { scale, offset: 0.0 })
             }
             _ => None,

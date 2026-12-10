@@ -1,6 +1,6 @@
 use std::{ops::ControlFlow, range::Range};
 
-use crate::{Idx, IdxRange, schema::{Entity, EntityStream, Field, FieldKind}, stream::ArcStream, summary::{LiveSummaryMap, StoredSummary}, time::{Time, TimeRange}};
+use crate::{Idx, IdxRange, schema::{Entity, EntityStream, Field, FieldKind, MustBeZero}, stream::ArcStream, summary::{LiveSummaryMap, StoredSummary}, time::{Time, TimeRange}};
 
 use super::{IntView, ViewManager};
 
@@ -17,7 +17,7 @@ impl<'v> TimestampView<'v> {
             entity = entity.child(&time_point_field)?;
         }
 
-        let Entity::Data { field: field @ Field { kind: FieldKind::Timestamp, .. }, data, summaries } = entity else {
+        let Entity::Data { field: field @ Field { kind: FieldKind::Timestamp { pos: MustBeZero }, .. }, data, summaries } = entity else {
             return None;
         };
 
@@ -255,7 +255,7 @@ fn test_timestamp_view() {
     let data = MemoryStream::new(&data);
 
     let mut entity = EntityStream::field_data(
-        FieldKind::Timestamp, data
+        FieldKind::Timestamp { pos: MustBeZero }, data
     ).with_attribute(crate::schema::attribute::core::TIME_TICK, 1e6);
 
     fn check_step(view: &TimestampView<'_>) {

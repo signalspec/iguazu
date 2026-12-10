@@ -4,7 +4,7 @@ use ecow::EcoString;
 use futures_lite::ready;
 use indexmap::map::Entry;
 use num_traits::Float;
-use crate::{Element, ElementSize, schema::{Entity, EntityStream, Field, FieldKind}, send::{Executor, NonWasmSend, NonWasmSync}, storage::Storage, stream::{ArcStream, StreamIter, StreamWriter}, summary::{LiveSummary, LiveSummaryMap, LiveSummaryWriter}, util::task_set::{TaskSet, TaskSetBuilder}};
+use crate::{Element, ElementSize, schema::{Entity, EntityStream, Field, FieldKind, MustBeZero}, send::{Executor, NonWasmSend, NonWasmSync}, storage::Storage, stream::{ArcStream, StreamIter, StreamWriter}, summary::{LiveSummary, LiveSummaryMap, LiveSummaryWriter}, util::task_set::{TaskSet, TaskSetBuilder}};
 
 impl EntityStream {
     pub fn build_summaries(&mut self, executor: &Arc<Executor<'static>>, storage: &Arc<dyn Storage>) -> TaskSet<String> {
@@ -26,10 +26,10 @@ impl EntityStream {
                         FieldKind::Bits { .. } | FieldKind::BitStruct { .. } => {
                             make_summary(tasks, storage, data, field, summaries, "bit_and_or", 2, bit_summary);
                         }
-                        FieldKind::Int { pos: 0, .. } | FieldKind::Signed { pos: 0, .. } | FieldKind::Float32 { pos: 0, .. } | FieldKind::Float64 => {
+                        FieldKind::Int { pos: 0, .. } | FieldKind::Signed { pos: 0, .. } | FieldKind::Float32 { pos: MustBeZero } | FieldKind::Float64 { pos: MustBeZero } => {
                             make_summary(tasks, storage, data, field, summaries, "range", 2, range_summary);
                         }
-                        FieldKind::Timestamp => {
+                        FieldKind::Timestamp { pos: MustBeZero } => {
                             make_summary(tasks, storage, data, field, summaries, "skip", 3, skip_summary);
                         }
                         _ => { }
@@ -272,8 +272,8 @@ fn range_summary(s: SummaryGen, field: &Field) {
         (FieldKind::Signed { pos: 0, bits: 16 }, ElementSize::U16) => s.build(min_max_initial::<i16>, min_max_reduce::<i16>),
         (FieldKind::Signed { pos: 0, bits: 32 }, ElementSize::U32) => s.build(min_max_initial::<i32>, min_max_reduce::<i32>),
         (FieldKind::Signed { pos: 0, bits: 64 }, ElementSize::U64) => s.build(min_max_initial::<i64>, min_max_reduce::<i64>),
-        (FieldKind::Float32 { pos: 0 }, ElementSize::U32) => s.build(min_max_initial_float::<f32>, min_max_reduce_float::<f32>),
-        (FieldKind::Float64, ElementSize::U64) => s.build(min_max_initial_float::<f64>, min_max_reduce_float::<f64>),
+        (FieldKind::Float32 { pos: MustBeZero }, ElementSize::U32) => s.build(min_max_initial_float::<f32>, min_max_reduce_float::<f32>),
+        (FieldKind::Float64 { pos: MustBeZero }, ElementSize::U64) => s.build(min_max_initial_float::<f64>, min_max_reduce_float::<f64>),
         _ => {}
     }
 }

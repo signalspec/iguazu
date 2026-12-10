@@ -44,7 +44,7 @@ fn info_tree_field(w: &mut impl Write, top: bool, prefix: &str, name: &str, fiel
         FieldKind::Int { .. } => header_line(w, top, name, "Int"),
         FieldKind::Signed { .. } => header_line(w, top, name, "Signed Int"),
         FieldKind::Float32 { .. } => header_line(w, top, name, "Float32"),
-        FieldKind::Float64 => header_line(w, top, name, "Float64"),
+        FieldKind::Float64 { .. } => header_line(w, top, name, "Float64"),
         FieldKind::Enum { ref variants, .. } => {
             header_line(w, top, name, "Enum")?;
             print_children(w, prefix, variants.iter().map(|(name, f)| (name.as_str(), f)), |w, prefix, name, field| {

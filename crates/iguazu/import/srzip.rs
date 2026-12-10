@@ -4,7 +4,7 @@ use ecow::{EcoString, eco_format};
 use async_executor::Task;
 
 use crate::ElementSize;
-use crate::schema::{Entity, EntityStream, Field, FieldKind, Ignored, attribute};
+use crate::schema::{Entity, EntityStream, Field, FieldKind, Ignored, MustBeZero, attribute};
 use crate::storage::srzip::SrZipStream;
 use crate::stream::Stream;
 use crate::{io::{ReadableFile, zip::{load_zip_file, ZipEntry}}, schema::EntitySchema, storage::{Pool, Storage}, send::BoxFuture};
@@ -141,7 +141,7 @@ fn make_analog_entity<D, S: Default>(
     id: u8,
     make_stream: &mut impl FnMut(ElementSize, &str) -> Result<D, ImportError>
 ) -> Result<Entity<D, S>, ImportError> {
-    let field = Field::new(FieldKind::Float32 { pos: 0 })
+    let field = Field::new(FieldKind::Float32 { pos: MustBeZero })
         .with_attribute_opt(attribute::core::TIME_RATE, device.sample_rate);
 
     let data = make_stream(ElementSize::U32, &eco_format!("analog-1-{id}"))?;

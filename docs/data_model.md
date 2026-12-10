@@ -75,8 +75,6 @@ Character assumed to be ASCII or a byte in a UTF-8 sequence.
 { "type": "character" }
 ```
 
-  - `pos`: bit offset of the field within the value (default 0)
-
 ### Timestamp
 
 Monotonic timestamp.
