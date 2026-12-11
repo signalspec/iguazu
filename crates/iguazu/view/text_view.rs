@@ -4,7 +4,7 @@ use std::fmt::{Formatter, Write};
 use arrayvec::ArrayVec;
 use ecow::EcoString;
 
-use crate::{schema::{fmt::TextFormat, Entity, EntityStream, FieldKind }, stream::StreamState, Idx, IdxRange};
+use crate::{ElementSize, Idx, IdxRange, schema::{Entity, EntityStream, FieldKind, fmt::TextFormat }, stream::StreamState};
 
 use super::{IntView, ViewManager};
 use crate::util::utf8::DisplayUtf8Lossy;
@@ -73,21 +73,25 @@ impl<'a> TextView<'a> {
                     // TODO
                 }
                 Entity::VariableArray { data: ref ends, ref inner, .. } => {
-                    match **inner {
+                    let ends = IntView::new_from_stream(vm, ends);
+                    let element = match **inner {
                         Entity::Data { data: ref inner_data, ref field, .. } => {
                             match field.kind {
-                                FieldKind::Character { pos: 0 }=> {
-                                    elements.push(Element::Utf8Str {
-                                        ends: IntView::new_from_stream(vm, ends),
-                                        chars: IntView::new_from_stream(vm, inner_data)
-                                    });
+                                FieldKind::Character { pos: 0 } => {
+                                    let chars = IntView::new_from_stream(vm, inner_data);
+                                    if chars.desc().element_size == ElementSize::U8 {
+                                        Element::Utf8Str { ends, chars }
+                                    } else {
+                                        Element::Literal("‽".into())
+                                    }
                                 }
-                                _ => {}
+                                _ => Element::Literal("‽".into())
                             }
-
                         }
-                        _ => {} // TODO
-                    }
+                        _ => Element::Literal("‽".into())
+                    };
+
+                    elements.push(element);
                 }
             }
         }
