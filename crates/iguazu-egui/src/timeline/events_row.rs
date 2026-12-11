@@ -43,7 +43,7 @@ impl<'a> EventsRow<'a> {
             return TimelineResponse::default();
         }
 
-        let idx_scale = scale.idx_scale(self.event_view.tick_rate());
+        let idx_scale = scale.idx_scale(self.event_view.tick_period());
 
         let color = named_color(self.color);
 

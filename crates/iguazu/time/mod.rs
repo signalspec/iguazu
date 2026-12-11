@@ -1,7 +1,7 @@
 //! High precision time types
 use std::{fmt::Display, time::Duration};
 use jiff::SignedDuration;
-use num_traits::Float;
+use num_traits::{Float, ToPrimitive};
 
 pub mod ticks;
 
@@ -28,14 +28,17 @@ impl Time {
         Time((sec * Self::SECOND.0 as f64).round() as i128)
     }
 
-    /// Get the period for a frequency expressed as a ratio
-    pub fn period_ratio(num: u64, denom: u64) -> Time {
-        (denom as i128) * Self::SECOND / (num as i128)
-    }
-
     /// Get the period for a frequency expressed as a float
-    pub fn period_float(freq: f64) -> Time {
-        Time((Self::SECOND.0 as f64 / freq).round() as i128)
+    ///
+    /// Returns `None` if the frequency is zero, negative, or not finite, or if
+    /// the resulting period is not representable or rounds to zero.
+    pub fn period_float(freq: f64) -> Option<Time> {
+        if freq > 0.0 {
+            let period = (Self::SECOND.0 as f64 / freq).round().to_i128()?;
+            return (period > 0).then_some(Time(period));
+        } else {
+            None
+        }
     }
 
     pub fn abs(self) -> Time {
@@ -102,6 +105,21 @@ impl Time {
 }
 
 #[test]
+fn test_period_float() {
+    assert_eq!(Time::period_float(1.0), Some(Time::SECOND));
+    assert_eq!(Time::period_float(1000.0), Some(Time::MILLISECOND));
+    assert_eq!(Time::period_float(1e9), Some(Time::NANOSECOND));
+    assert_eq!(Time::period_float(1e18), Some(Time::ATTOSECOND));
+    assert_eq!(Time::period_float(0.0), None);
+    assert_eq!(Time::period_float(-1.0), None);
+    assert_eq!(Time::period_float(f64::NAN), None);
+    assert_eq!(Time::period_float(f64::INFINITY), None);
+    assert_eq!(Time::period_float(f64::NEG_INFINITY), None);
+    assert_eq!(Time::period_float(1e-30), None);
+    assert_eq!(Time::period_float(1e19), None);
+}
+
+#[test]
 fn test_scale() {
     assert_eq!(Time::SECOND.scale(5.0), 5 * Time::SECOND);
     assert_eq!(Time::SECOND.scale(0.125), 125 * Time::MILLISECOND);
@@ -121,6 +139,10 @@ fn test_div_f32() {
 
     assert_eq!(Time::div_as_f32(-1 * Time::MICROSECOND, Time::NANOSECOND), -1000.0);
     assert_eq!(Time::div_as_f32(Time::MICROSECOND, -1 * Time::NANOSECOND), -1000.0);
+
+    assert_eq!(Time::div_as_f32(Time::SECOND, Time::ZERO), f32::INFINITY);
+    assert_eq!(Time::div_as_f32(Time::ZERO, Time::SECOND), 0.0);
+    assert!(Time::div_as_f32(Time::ZERO, Time::ZERO).is_nan());
 }
 
 impl std::ops::Sub for Time {
@@ -344,7 +366,7 @@ impl Display for FormatFixed {
             if self.precision >= Time::SECOND {
                 write!(f, "s")
             } else {
-                let digits = 18u32.saturating_sub((self.precision.0 as u64).ilog10());
+                let digits = 18u32.saturating_sub((self.precision.0 as u64).checked_ilog10().unwrap_or(0));
                 let subsec = subsec_atto / (10u64.pow(18 - digits));
                 write!(f, ".{subsec:0digits$}s", digits = digits as usize)
             }
@@ -372,6 +394,9 @@ fn test_format_fixed() {
     assert_eq!(&format!("{}", (42_123_456_789 * Time::NANOSECOND).format_fixed(Time::MICROSECOND)), "42.123456s");
     assert_eq!(&format!("{}", (42_123_456_789 * Time::NANOSECOND).format_fixed(Time::NANOSECOND)), "42.123456789s");
     assert_eq!(&format!("{}", (42_123_456_789 * Time::NANOSECOND).format_fixed(Time::PICOSECOND)), "42.123456789000s");
+    assert_eq!(&format!("{}", (42_123_456_789 * Time::NANOSECOND).format_fixed(Time::ATTOSECOND)), "42.123456789000000000s");
+    assert_eq!(&format!("{}", (42_123_456_789 * Time::NANOSECOND).format_fixed(Time::ZERO)),       "42.123456789000000000s");
+
 }
 
 /// Formatter from [`Time::format_period_as_freq`].
@@ -406,8 +431,10 @@ impl Display for FormatFreq {
             fp(f, Time::NANOSECOND, self.period, "GHz")
         } else if self.period > Time::FEMTOSECOND {
             fp(f, Time::PICOSECOND, self.period, "THz")
-        } else {
+        } else if self.period >= Time::ATTOSECOND {
             fp(f, Time::FEMTOSECOND, self.period, "PHz")
+        } else {
+            write!(f, "∞")
         }
     }
 }
@@ -422,4 +449,6 @@ fn test_format_freq() {
     assert_eq!(&format!("{}", (Time::MICROSECOND).format_period_as_freq()), "1 MHz");
     assert_eq!(&format!("{}", (Time::NANOSECOND).format_period_as_freq()), "1 GHz");
     assert_eq!(&format!("{}", (408 * Time::PICOSECOND).format_period_as_freq()), "2.450 GHz");
+    assert_eq!(&format!("{}", Time::ATTOSECOND.format_period_as_freq()), "1000 PHz");
+    assert_eq!(&format!("{}", Time::ZERO.format_period_as_freq()), "∞");
 }

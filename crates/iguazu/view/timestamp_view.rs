@@ -8,7 +8,7 @@ use super::{IntView, ViewManager};
 pub struct TimestampView<'v> {
     view: IntView<'v>,
     summary: StoredSummary<IntView<'v>>,
-    tick_rate: f64,
+    tick: Time,
 }
 
 impl<'v> TimestampView<'v> {
@@ -21,24 +21,24 @@ impl<'v> TimestampView<'v> {
             return None;
         };
 
-        let tick_rate = field.time_tick()?;
+        let tick = field.time_tick_as_period()?;
 
-        Self::new_from_stream(vm, tick_rate, data, summaries)
+        Self::new_from_stream(vm, tick, data, summaries)
     }
 
-    pub fn new_from_stream(vm: &'v ViewManager, tick_rate: f64, stream: &ArcStream, summaries: &LiveSummaryMap) -> Option<Self> {
+    pub fn new_from_stream(vm: &'v ViewManager, tick: Time, stream: &ArcStream, summaries: &LiveSummaryMap) -> Option<Self> {
         let view = IntView::new_from_stream(vm, stream);
         let summary = vm.summary(summaries, "skip", |s| IntView::new_from_stream(vm, s));
 
         Some(TimestampView {
             view,
             summary,
-            tick_rate,
+            tick,
         })
 
     }
 
-    pub fn tick_rate(&self) -> f64 { self.tick_rate }
+    pub fn tick_period(&self) -> Time { self.tick }
 
     pub fn first_timestamp(&self) -> Option<u64> {
         if let Some((_, level_view)) = self.summary.borrow().last() {
@@ -53,9 +53,8 @@ impl<'v> TimestampView<'v> {
     }
 
     pub fn time_range(&self) -> Option<TimeRange> {
-        let period = Time::period_float(self.tick_rate());
-        let min = self.first_timestamp()? as i128 * period;
-        let max = self.latest_timestamp().map(|t| (t as i128) * period).unwrap_or(min);
+        let min = self.first_timestamp()? as i128 * self.tick;
+        let max = self.latest_timestamp().map(|t| (t as i128) * self.tick).unwrap_or(min);
         Some(TimeRange { min, max })
     }
 

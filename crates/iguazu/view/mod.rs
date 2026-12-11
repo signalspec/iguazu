@@ -3,7 +3,7 @@ use std::{ sync::Arc, task::Waker};
 
 use elsa::sync::FrozenMap;
 
-use crate::{io::IoError, schema::{Entity, EntityStream}, stream::ArcStream, summary::{LiveSummaryMap, StoredSummary}};
+use crate::{io::IoError, schema::{Entity, EntityStream}, stream::ArcStream, summary::{LiveSummaryMap, StoredSummary}, time::Time};
 
 mod block_view;
 pub use block_view::{BlockView, LoadingState};
@@ -110,8 +110,8 @@ impl ViewManager {
     }
 
     pub fn timebase<'a>(&'a self, entity: &EntityStream) -> Option<Timebase<'a>> {
-        if let Some(rate) = entity.time_rate() {
-            Some(Timebase::Fixed(rate))
+        if let Some(period) = entity.time_rate_as_period() {
+            Some(Timebase::Fixed(period))
         } else if let Some(timestamps) = self.timestamp_view(entity) {
             Some(Timebase::Nonuniform(timestamps))
         } else {
@@ -126,13 +126,13 @@ impl ViewManager {
 
 #[derive(Clone)]
 pub enum Timebase<'a> {
-    Fixed(f64),
+    Fixed(Time),
     Nonuniform(TimestampView<'a>)
 }
 impl Timebase<'_> {
-    pub fn uniform_sample_rate(&self) -> Option<f64> {
+    pub fn uniform_sample_period(&self) -> Option<Time> {
         match self {
-            Timebase::Fixed(rate) => Some(*rate),
+            Timebase::Fixed(period) => Some(*period),
             Timebase::Nonuniform(_) => None,
         }
     }

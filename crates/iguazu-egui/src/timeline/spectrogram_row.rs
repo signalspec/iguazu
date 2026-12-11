@@ -8,7 +8,7 @@ use crate::{ViewerContext, timeline::{TimelineResponse, row_label, scale::Scale,
 const TEXTURE_SIZE: u32 = 4096;
 
 pub(crate) struct SpectrogramRow<'a> {
-    sample_rate: f64,
+    sample_period: Time,
     view: SpectrogramView<'a>,
     label: EcoString,
     id: Id,
@@ -16,16 +16,16 @@ pub(crate) struct SpectrogramRow<'a> {
 
 impl<'a> SpectrogramRow<'a> {
     pub fn new(vcx: &'a ViewerContext, id: Id, label: EcoString, entity: &EntityStream, timebase: &Timebase<'a>,) -> Option<Self> {
-        let sample_rate = timebase.uniform_sample_rate()?;
+        let sample_period = timebase.uniform_sample_period()?;
         let view = SpectrogramView::new(&vcx.view_manager, entity)?;
 
-        Some(Self { sample_rate, view, label, id })
+        Some(Self { sample_period, view, label, id })
     }
 
     pub fn time_range(&self) -> Option<TimeRange> {
         Some(TimeRange {
             min: Time::ZERO,
-            max: (self.view.state().end as i128) * Time::period_float(self.sample_rate),
+            max: (self.view.state().end as i128) * self.sample_period,
         })
     }
 
@@ -37,7 +37,7 @@ impl<'a> SpectrogramRow<'a> {
             return TimelineResponse::default();
         }
 
-        let idx_scale = scale.idx_scale(self.sample_rate);
+        let idx_scale = scale.idx_scale(self.sample_period);
 
         let pixel_density_level = idx_scale.min_visible_width_log2(ui.pixels_per_point());
         let texture_resolution_level = (idx_scale.visible.len() as f32 / TEXTURE_SIZE as f32).log2().ceil() as u8;

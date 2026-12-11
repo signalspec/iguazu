@@ -8,7 +8,7 @@ use super::{row_label, stream_rect, TimelineResponse};
 
 pub struct TraceRow<'a> {
     view: TraceView<'a>,
-    sample_rate: f64,
+    sample_period: Time,
     formatter: TextFormat,
     label: EcoString,
     color: AccentColor,
@@ -17,18 +17,18 @@ pub struct TraceRow<'a> {
 
 impl<'a> TraceRow<'a> {
     pub fn field(vcx: &'a ViewerContext, field: FieldRef, timebase: &Timebase<'a>, color: Option<AccentColor>, label: EcoString) -> Option<TraceRow<'a>> {
-        let sample_rate = timebase.uniform_sample_rate()?;
+        let sample_period = timebase.uniform_sample_period()?;
         let view = TraceView::new(&vcx.view_manager, field);
         let mask = field.kind.mask();
         let color = color.unwrap_or(AccentColor::Green);
         let formatter = TextFormat::new(field.field);
-        Some(TraceRow { view, sample_rate, label, color, formatter, mask })
+        Some(TraceRow { view, sample_period, label, color, formatter, mask })
     }
 
     pub fn time_range(&self) -> Option<TimeRange> {
         Some(TimeRange {
             min: Time::ZERO,
-            max: (self.view.state().end as i128) * Time::period_float(self.sample_rate),
+            max: (self.view.state().end as i128) * self.sample_period,
         })
     }
 
@@ -42,7 +42,7 @@ impl<'a> TraceRow<'a> {
             return TimelineResponse::default();
         }
 
-        let idx_scale = scale.idx_scale(self.sample_rate);
+        let idx_scale = scale.idx_scale(self.sample_period);
 
         let color = named_color(self.color);
 
@@ -118,24 +118,24 @@ impl<'a> TraceRow<'a> {
 pub struct LogicRow<'a> {
     view: TraceView<'a>,
     mask: u64,
-    sample_rate: f64,
+    sample_period: Time,
     label: EcoString,
     color: AccentColor,
 }
 
 impl<'a> LogicRow<'a> {
     pub fn field(vcx: &'a ViewerContext, field: FieldRef<'_>, timebase: &Timebase<'a>, color: Option<AccentColor>, label: EcoString) -> Option<LogicRow<'a>> {
-        let sample_rate = timebase.uniform_sample_rate()?;
+        let sample_period = timebase.uniform_sample_period()?;
         let view = TraceView::new(&vcx.view_manager, field);
         let mask = field.field.kind.mask();
         let color = color.unwrap_or(AccentColor::Green);
-        Some(LogicRow { view, sample_rate, label, color, mask })
+        Some(LogicRow { view, sample_period, label, color, mask })
     }
 
     pub fn time_range(&self) -> Option<TimeRange> {
         Some(TimeRange {
             min: Time::ZERO,
-            max: (self.view.state().end as i128) * Time::period_float(self.sample_rate),
+            max: (self.view.state().end as i128) * self.sample_period,
         })
     }
 
@@ -143,7 +143,7 @@ impl<'a> LogicRow<'a> {
         row_label(ui, &self.label);
 
         let rect = stream_rect(ui, scale);
-        let idx_scale = scale.idx_scale(self.sample_rate);
+        let idx_scale = scale.idx_scale(self.sample_period);
 
         let range = idx_scale.visible;
         let min_width = idx_scale.min_visible_width(ui.pixels_per_point());

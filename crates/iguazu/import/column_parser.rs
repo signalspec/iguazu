@@ -177,7 +177,7 @@ impl ColumnParser {
                     .map_err(|_| "decimal timestamp")?;
 
                 let fv = (*scale * f).round();
-                if fv < 0.0 || fv > (u64::MAX as f64) {
+                if !(fv >= 0.0 && fv < (u64::MAX as f64)) {
                     return Err("decimal timestamp (out of range)");
                 }
                 let v = fv as u64;

@@ -1,5 +1,5 @@
 use std::range::Range;
-use crate::{Idx, schema::{Entity, EntityStream, Field, FieldKind}, time::TimeRange};
+use crate::{Idx, schema::{Entity, EntityStream, Field, FieldKind}, time::{Time, TimeRange}};
 
 use super::{ViewManager, TimestampView, timestamp_view::SkipResult};
 
@@ -19,14 +19,14 @@ impl<'v> EventView<'v> {
             return None;
         };
 
-        let tick_rate = field.time_tick()?;
+        let tick = field.time_tick_as_period()?;
 
-        let inner = TimestampView::new_from_stream(vm, tick_rate, data, summaries)?;
+        let inner = TimestampView::new_from_stream(vm, tick, data, summaries)?;
 
         Some(EventView { inner })
     }
 
-    pub fn tick_rate(&self) -> f64 { self.inner.tick_rate() }
+    pub fn tick_period(&self) -> Time { self.inner.tick_period() }
 
     pub fn latest_timestamp(&self) -> Option<u64> {
         self.inner.latest_timestamp()

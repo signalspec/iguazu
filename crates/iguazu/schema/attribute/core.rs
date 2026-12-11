@@ -62,7 +62,7 @@ impl<D, S> Entity<D, S> {
     }
 
     pub fn time_rate_as_period(&self) -> Option<Time> {
-        self.time_rate().map(Time::period_float)
+        self.time_rate().and_then(Time::period_float)
     }
 
     pub fn time_point(&self) -> Option<EcoString> {
@@ -96,15 +96,15 @@ impl Field {
     }
 
     pub fn time_rate_as_period(&self) -> Option<Time> {
-        self.time_rate().map(Time::period_float)
+        self.time_rate().and_then(Time::period_float)
     }
 
     pub fn time_tick(&self) -> Option<f64> {
-        self.attribute(TIME_TICK)
+        self.attribute(TIME_TICK).filter(|t| *t > 0.0)
     }
 
     pub fn time_tick_as_period(&self) -> Option<Time> {
-        self.time_tick().map(Time::period_float)
+        self.time_tick().and_then(Time::period_float)
     }
 
     pub fn time_epoch(&self) -> Option<ZonedDateTime> {

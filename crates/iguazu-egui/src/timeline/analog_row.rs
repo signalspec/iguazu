@@ -57,12 +57,12 @@ impl<'a> YAxisRow<'a> {
     }
 
     pub fn time_range(&self) -> Option<TimeRange> {
-        match &self.timebase {
-            Timebase::Fixed(sample_rate) => Some(TimeRange {
+        match self.timebase {
+            Timebase::Fixed(period) => Some(TimeRange {
                 min: Time::ZERO,
-                max: (self.view.state().end as i128) * Time::period_float(*sample_rate),
+                max: (self.view.state().end as i128) * period,
             }),
-            Timebase::Nonuniform(v) => {
+            Timebase::Nonuniform(ref v) => {
                 v.time_range()
             }
         }
@@ -86,8 +86,8 @@ impl<'a> YAxisRow<'a> {
         draw_y_ticks(ui, self.y_range, &y_scale, rect);
 
         match self.timebase {
-            Timebase::Fixed(sample_rate) => {
-                self.render_fixed_rate(ui, painter, scale, sample_rate, y_scale, color);
+            Timebase::Fixed(period) => {
+                self.render_fixed_rate(ui, painter, scale, period, y_scale, color);
             }
             Timebase::Nonuniform(ref time_view) => {
                 self.render_nonuniform(ui, painter, scale, time_view, y_scale, color);
@@ -105,11 +105,11 @@ impl<'a> YAxisRow<'a> {
         ui: &mut egui::Ui,
         painter: egui::Painter,
         scale: &Scale,
-        sample_rate: f64,
+        period: Time,
         y_scale: YScale,
         color: egui::Color32,
     ) {
-        let idx_scale = scale.idx_scale(sample_rate);
+        let idx_scale = scale.idx_scale(period);
         let state = self.view.state();
         let x_range = IdxRange {
             min: idx_scale.visible.min,
@@ -181,7 +181,7 @@ impl<'a> YAxisRow<'a> {
         y_scale: YScale,
         color: egui::Color32
     ) {
-        let idx_scale = scale.idx_scale(time_view.tick_rate());
+        let idx_scale = scale.idx_scale(time_view.tick_period());
         let visible_t_range = IdxRange {
             min: idx_scale.visible.min,
             max: idx_scale.visible.max + 1,
