@@ -176,10 +176,12 @@ impl StreamIter for SrZipIter {
 }
 
 fn infer_block_size(mut sizes: impl DoubleEndedIterator<Item = u64>) -> Option<usize> {
+    let min_block_bytes = 64 * 1024;
+    let max_block_bytes = 16 * 1024 * 1024;
     let last = sizes.next_back()?;
     match sizes.all_equal_value() {
-        Ok(s) if s.is_power_of_two() && last <= s => usize::try_from(s).ok(),
-        Err(AllEqualValueError(None)) if last <= 16 * 1024 * 1024 => {
+        Ok(s) if s.is_power_of_two() && s >= min_block_bytes && s <= max_block_bytes && last <= s => usize::try_from(s).ok(),
+        Err(AllEqualValueError(None)) if last <= max_block_bytes => {
             Some(usize::try_from(last).unwrap().next_power_of_two())
         },
         _ => None
@@ -189,12 +191,14 @@ fn infer_block_size(mut sizes: impl DoubleEndedIterator<Item = u64>) -> Option<u
 #[test]
 fn test_infer_block_size() {
     assert_eq!(infer_block_size([].into_iter()), None);
-    assert_eq!(infer_block_size([1024, 2048].into_iter()), None);
-    assert_eq!(infer_block_size([2048, 1024, 500].into_iter()), None);
-    assert_eq!(infer_block_size([1024, 1024].into_iter()), Some(1024));
-    assert_eq!(infer_block_size([2048, 2048, 300].into_iter()), Some(2048));
-    assert_eq!(infer_block_size([4 * 1024 * 1024].into_iter()), Some(4096 * 1024));
+    assert_eq!(infer_block_size([32768, 32768, 32768].into_iter()), None);
+    assert_eq!(infer_block_size([1024*1024, 2048*1024].into_iter()), None);
+    assert_eq!(infer_block_size([2048*1024, 1024*1024, 500*1024].into_iter()), None);
+    assert_eq!(infer_block_size([1024*1024, 1024*1024].into_iter()), Some(1024 * 1024));
+    assert_eq!(infer_block_size([2048*1024, 2048*1024, 300].into_iter()), Some(2048 * 1024));
+    assert_eq!(infer_block_size([4*1024*1024].into_iter()), Some(4 * 1024 * 1024));
     assert_eq!(infer_block_size([4_000_000].into_iter()), Some(4096 * 1024));
     assert_eq!(infer_block_size([4_000_000, 4_000_000].into_iter()), None);
     assert_eq!(infer_block_size([20 * 1024 * 1024].into_iter()), None);
+    assert_eq!(infer_block_size([32 * 1024 * 1024, 20 * 1024 * 1024].into_iter()), None);
 }
