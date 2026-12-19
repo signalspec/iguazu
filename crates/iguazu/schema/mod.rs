@@ -583,11 +583,11 @@ impl EntitySchema {
             Entity::Group { .. } | Entity::VariableArray { .. } => None,
             Entity::FixedArray { elements, inner, .. } => {
                 let (field, stride) = inner.single_stream()?;
-                Some((field, stride * (*elements as usize)))
+                Some((field, stride.checked_mul(*elements as usize)?))
             }
             Entity::Tuple { names, inner, .. } => {
                 let (field, stride) = inner.single_stream()?;
-                Some((field, stride * names.len()))
+                Some((field, stride.checked_mul(names.len())?))
             }
             Entity::Data { data: Ignored, field, .. } => Some((field, 1)),
         }
