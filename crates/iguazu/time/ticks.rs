@@ -38,8 +38,8 @@ pub enum DateTickStep {
 impl DateTickStep {
     pub const SMALLEST: DateTickStep = DateTickStep::Nanosecond(1);
 
-    pub fn larger(self) -> DateTickStep {
-        match self {
+    pub fn larger(self) -> Option<DateTickStep> {
+        Some(match self {
             DateTickStep::Nanosecond(ns) if ns <= 1_000_000_000 => DateTickStep::Nanosecond(ns * 10),
             DateTickStep::Nanosecond(ns) if ns <= 10_000_000_000 => DateTickStep::Nanosecond(ns * 6),
             DateTickStep::Nanosecond(ns) if ns <= 60_000_000_000 => DateTickStep::Nanosecond(ns * 10),
@@ -47,8 +47,8 @@ impl DateTickStep {
             DateTickStep::Nanosecond(_) => DateTickStep::Day,
             DateTickStep::Day => DateTickStep::Month,
             DateTickStep::Month => DateTickStep::Year(1),
-            DateTickStep::Year(years) => DateTickStep::Year(years*10),
-        }
+            DateTickStep::Year(years) => DateTickStep::Year(years.checked_mul(10)?),
+        })
     }
 
     pub fn approx_time(self) -> Time {
@@ -76,7 +76,7 @@ impl DateTickStep {
             DateTickStep::Nanosecond(ns) => trunc(date, Unit::Hour, (ns / 3_600_000_000_000) as i64),
             DateTickStep::Day => date.start_of_day(),
             DateTickStep::Month => date.start_of_day()?.first_of_month(),
-            DateTickStep::Year(n) => jiff::civil::Date::new((date.year() / n) * n, 1, 1)?.to_zoned_datetime(date.time_zone().clone()),
+            DateTickStep::Year(n) => jiff::civil::Date::new(date.year().div_euclid(n) * n, 1, 1)?.to_zoned_datetime(date.time_zone().clone()),
         }
     }
 
@@ -128,6 +128,13 @@ pub(crate) fn test_floor_date() {
             Ok(floored) => assert_eq!(floored, expected.parse().unwrap(), "step {step:?}"),
             Err(e) =>  panic!("{step:?}.floor_date() = {e:?}"),
         }
-        step = step.larger();
+        step = step.larger().unwrap();
     }
+}
+
+#[test]
+fn test_floor_date_bce() {
+    let date: ZonedDateTime = "-001234-05-06T00:00:00[UTC]".parse().unwrap();
+    assert_eq!(DateTickStep::Year(1).floor_date(&date).unwrap(),   "-001234-01-01T00:00:00[UTC]".parse().unwrap());
+    assert_eq!(DateTickStep::Year(100).floor_date(&date).unwrap(), "-001300-01-01T00:00:00[UTC]".parse().unwrap());
 }

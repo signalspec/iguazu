@@ -67,14 +67,14 @@ fn relative_ticks(minimum_small_line_time: Time, range: TimeRange) -> Ticks {
 fn date_ticks(minimum_small_line_time: Time, range: TimeRange, epoch: ZonedDateTime) -> Option<Ticks> {
     let mut small_step = DateTickStep::SMALLEST;
     while small_step.approx_time() < minimum_small_line_time {
-        small_step = small_step.larger();
+        small_step = small_step.larger()?;
     }
-    let medium_step = small_step.larger();
-    let big_step = medium_step.larger();
+    let medium_step = small_step.larger()?;
+    let big_step = medium_step.larger()?;
 
     let mut ticks = Vec::new();
     let start = epoch.checked_add(SignedDuration::try_from(range.min).ok()?).ok()?;
-    let mut t = big_step.floor_date(&start).inspect_err(|e| { dbg!(e); }).ok()?;
+    let mut t = big_step.floor_date(&start).ok()?;
 
     let small_span = small_step.as_span();
     let medium_span = medium_step.as_span();
