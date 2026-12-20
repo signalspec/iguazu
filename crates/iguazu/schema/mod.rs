@@ -3,7 +3,7 @@ use std::{fmt::Debug, ops::Deref};
 
 use attribute::AttributeValue;
 use ecow::{eco_format, EcoString};
-use futures_lite::{StreamExt, future};
+use futures_lite::future;
 use indexmap::IndexMap;
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ pub mod fmt;
 
 pub mod json_virtual;
 
-use crate::{ElementSize, schema::attribute::{Attribute, core::ROLE}, send::{NonWasmSend, NonWasmSync}, stream::ArcStream, summary::{LiveSummary, LiveSummaryMap, StoredSummary, StoredSummaryMap}};
+use crate::{ElementSize, schema::attribute::{Attribute, core::ROLE}, send::{NonWasmSend, NonWasmSync}, stream::ArcStream, summary::{LiveSummaryMap, StoredSummaryMap}};
 
 /// Types that can be used as the data of an `Entity`.
 pub trait EntityData: Sized + Clone + NonWasmSend + NonWasmSync + 'static {
@@ -506,8 +506,7 @@ impl<D: EntityData> Entity<D, StoredSummaryMap<D>> {
             R: Future<Output = Result<ArcStream, E>> + NonWasmSend
         {
             let summaries = futures_util::future::try_join_all(summaries.iter().map(|(k, v)| async move {
-                let levels = futures_util::future::try_join_all(v.levels.iter().map(f)).await?;
-                Ok((k.clone(), LiveSummary::new(v.first_level, levels)))
+                Ok((k.clone(), v.map_to_live_async(f).await?))
             })).await?;
             Ok(summaries.into_iter().collect())
         }
@@ -544,7 +543,7 @@ impl<D: EntityData> Entity<D, StoredSummaryMap<D>> {
         }
     }
 
-    pub fn each_data_mut(&mut self, mut f: &mut impl FnMut(&mut D)) {
+    pub fn each_data_mut(&mut self, f: &mut impl FnMut(&mut D)) {
         match self {
             Entity::Group { children, .. } => {
                 for child in children.values_mut() {
@@ -561,7 +560,7 @@ impl<D: EntityData> Entity<D, StoredSummaryMap<D>> {
             Entity::Data { data, summaries, .. } => {
                 f(data);
                 for s in summaries.values_mut() {
-                    s.levels.iter_mut().for_each(&mut f);
+                    s.iter_levels_mut().for_each(|(_, level)| f(level));
                 }
             }
         }
@@ -658,9 +657,7 @@ impl EntityStream {
             R: Future<Output = Result<D, E>> + NonWasmSend
         {
             let summaries = futures_util::future::try_join_all(summaries.iter().map(|(k, v)| async move {
-                let level_futures = v.async_iter().map(|s| f(s)).collect::<Vec<_>>().await;
-                let levels = futures_util::future::try_join_all(level_futures).await?;
-                Ok((k.clone(), StoredSummary { first_level: v.first_level(), levels: levels.into_boxed_slice() }))
+                Ok((k.clone(), v.map_async(f).await?))
             })).await?;
             Ok(summaries.into_iter().collect())
         }

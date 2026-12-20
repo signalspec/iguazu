@@ -2,38 +2,104 @@
 use std::{fmt::Debug, mem, sync::{Arc, Mutex}, task::{Poll, Waker}};
 
 use ecow::EcoString;
+use futures_lite::StreamExt;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use crate::{stream::ArcStream, util::waker_set::WakerSetUnlocked};
+use crate::{util::send::{NonWasmSend, NonWasmSync}, stream::ArcStream, util::waker_set::WakerSetUnlocked};
 
 mod build;
 
 pub type LiveSummaryMap = IndexMap<EcoString, LiveSummary>;
 pub type StoredSummaryMap<S> = IndexMap<EcoString, StoredSummary<S>>;
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Summary<L> {
-    #[serde(alias = "base_level")] // pre-0.1
-    pub first_level: u8,
-    pub levels: L,
+/// Array of summary levels.
+///
+/// Successive levels are downsampled by a factor of 2, starting at a downsample factor of 2^first_level. As an invariant,
+/// there are at most 63 total levels including skipped.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(try_from = "SummaryJson<D>")]
+pub struct StoredSummary<D> {
+    first_level: u8,
+    levels: Box<[D]>,
 }
 
-pub type StoredSummary<D> = Summary<Box<[D]>>;
-pub type BorrowedSummary<'a, D> = Summary<&'a [D]>;
-
-impl<L> Debug for Summary<L> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Summary").finish()
+impl<D> Default for StoredSummary<D> {
+    fn default() -> Self {
+        Self::empty()
     }
 }
 
-impl<L> Summary<L> {
-    pub fn empty() -> Self where L: Default {
-        Summary { first_level: 255, levels: Default::default() }
+impl<D> StoredSummary<D> {
+    pub fn empty() -> Self {
+        StoredSummary { first_level: 63, levels: Box::new([]) }
+    }
+
+    pub fn borrow(&self) -> BorrowedSummary<'_, D> {
+        BorrowedSummary { first_level: self.first_level, levels: &self.levels }
+    }
+
+    pub fn iter_levels_mut(&mut self) -> impl DoubleEndedIterator<Item = (u8, &mut D)> {
+        let first_level = self.first_level;
+        self.levels.iter_mut().enumerate().map(move |(i, level)| (first_level + i as u8, level))
+    }
+
+    pub async fn map_to_live_async<E, F, R>(&self, f: &F) -> Result<LiveSummary, E>
+    where
+        D: NonWasmSend + NonWasmSync + 'static,
+        E: Send + 'static,
+        F: Fn(&D) -> R + NonWasmSend + NonWasmSync + Clone,
+        R: Future<Output = Result<ArcStream, E>> + NonWasmSend
+    {
+        let levels = futures_util::future::try_join_all(self.levels.iter().map(f)).await?;
+        Ok(LiveSummary::new(self.first_level, levels))
     }
 }
 
-impl<'a, D> Summary<&'a [D]> {
+#[derive(Deserialize)]
+struct SummaryJson<D> {
+    first_level: u8,
+    levels: Box<[D]>,
+}
+
+impl<D> TryFrom<SummaryJson<D>> for StoredSummary<D> {
+    type Error = &'static str;
+
+    fn try_from(json: SummaryJson<D>) -> Result<Self, Self::Error> {
+        if json.levels.len().saturating_add(json.first_level as usize) < 64 {
+            Ok(StoredSummary { first_level: json.first_level, levels: json.levels })
+        } else {
+            Err("too many summary levels")
+        }
+    }
+}
+
+/// Borrowed array of summary levels.
+pub struct BorrowedSummary<'a, D> {
+    first_level: u8,
+    levels: &'a [D],
+}
+
+impl<'a, D> Clone for BorrowedSummary<'a, D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, D> Copy for BorrowedSummary<'a, D> {}
+
+impl<'a, D> BorrowedSummary<'a, D> {
+    pub fn empty() -> Self {
+        BorrowedSummary { first_level: 63, levels: &[] }
+    }
+
+    pub(crate) fn first_level(&self) -> u8 {
+        if self.levels.is_empty() {
+            63
+        } else {
+            self.first_level
+        }
+    }
+
     pub fn max_level(&self) -> u8 {
         if self.levels.is_empty() {
             0
@@ -59,23 +125,23 @@ impl<'a, D> Summary<&'a [D]> {
         }
     }
 
-    pub fn at_least_level(&self, level: u8) -> Summary<&'a [D]> {
+    pub fn at_least_level(&self, level: u8) -> BorrowedSummary<'a, D> {
         if let Some(min_i) = level.checked_sub(self.first_level) {
             if let Some(levels) = self.levels.get(min_i as usize ..) {
-                Summary { first_level: level, levels }
+                BorrowedSummary { first_level: level, levels }
             } else {
-                Summary::empty()
+                BorrowedSummary::empty()
             }
         } else {
-            self.clone()
+            *self
         }
     }
 
-    pub fn limit_to_level(&self, level: u8) -> Summary<&'a [D]> {
+    pub fn limit_to_level(&self, level: u8) -> BorrowedSummary<'a, D> {
         if let Some(max_i) = level.checked_sub(self.first_level) {
-            Summary { first_level: self.first_level, levels: &self.levels[..(max_i as usize).min(self.levels.len())] }
+            BorrowedSummary { first_level: self.first_level, levels: &self.levels[..(max_i as usize).min(self.levels.len())] }
         } else {
-            Summary::empty()
+            BorrowedSummary::empty()
         }
     }
 
@@ -87,17 +153,11 @@ impl<'a, D> Summary<&'a [D]> {
         self.levels.last().map(|level| (self.first_level + (self.levels.len() - 1) as u8, level))
     }
 
-    pub fn map<O>(&self, f: impl Fn(&D) -> O) -> Summary<Box<[O]>> {
-        Summary {
+    pub fn map<O>(&self, f: impl Fn(&D) -> O) -> StoredSummary<O> {
+        StoredSummary {
             first_level: self.first_level,
             levels: self.levels.iter().map(f).collect(),
         }
-    }
-}
-
-impl<D> StoredSummary<D> {
-    pub fn borrow(&self) -> BorrowedSummary<'_, D> {
-        Summary { first_level: self.first_level, levels: &self.levels }
     }
 }
 
@@ -108,6 +168,7 @@ pub enum SummaryLevel<D> {
     Above { last_level: u8, last_view: D, above: u8 }
 }
 
+/// Array of summary levels that may atomically have levels added.
 #[derive(Clone)]
 pub struct LiveSummary {
     inner: Arc<Mutex<LiveSummaryInner>>,
@@ -147,6 +208,18 @@ impl LiveSummary {
             first_level: inner.first_level,
             levels: inner.levels.iter().map(f).collect(),
         }
+    }
+
+    pub async fn map_async<D, E, F, R>(&self, f: &F) -> Result<StoredSummary<D>, E>
+    where
+        D: NonWasmSend + NonWasmSync + 'static,
+        E: NonWasmSend + 'static,
+        F: Fn(ArcStream) -> R + NonWasmSend + NonWasmSync + Clone,
+        R: Future<Output = Result<D, E>> + NonWasmSend
+    {
+        let level_futures = self.async_iter().map(|s| f(s)).collect::<Vec<_>>().await;
+        let levels = futures_util::future::try_join_all(level_futures).await?;
+        Ok(StoredSummary { first_level: self.first_level(), levels: levels.into_boxed_slice() })
     }
 
     pub fn async_iter(&self) -> impl futures_lite::Stream<Item = ArcStream> {
@@ -195,7 +268,10 @@ impl LiveSummaryWriter {
     }
 
     pub fn insert(&self, stream: ArcStream) {
-        self.modify(|inner| inner.levels.push(stream));
+        self.modify(|inner| {
+            assert!(inner.first_level as usize + inner.levels.len() < 63);
+            inner.levels.push(stream);
+        });
     }
 }
 

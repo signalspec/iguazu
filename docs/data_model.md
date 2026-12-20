@@ -187,14 +187,14 @@ To enable efficient zoomed-out viewing, Iguazu supports storing a pyramid of sum
 * `range` - Numerical minimum and maximum values of the covered elements. Used for plotting numerical data. Interleaved min and max, size `floor(orig / 2^L) * 2`.
 * `skip` - First value of the covered elements. Used for a skiplist-like binary search on timestamp fields to map times to indexes, and on VariableArray delimiter streams to map inner index to outer index. Value `skip[L][i] = orig[i * 2^L]`. Size `floor(orig / 2^L)`. 
 
-Level 0 represents the original data. Level 1 is a 2x reduction, level 2 is a 4x reduction and so on. Summaries have a `base_level` to skip the most detailed summary levels which can be obtained from the original data without much overhead, and would be the largest to store.
+Level 0 represents the original data. Level 1 is a 2x reduction, level 2 is a 4x reduction and so on. Summaries have a `first_level` to skip the most detailed summary levels which can be obtained from the original data without much overhead, and would be the largest to store.
 
 Summaries are represented in JSON in the `summaries` property on an entity:
 
 ```json
 "summaries": {
   "bit_and_or": {
-    "base_level": 3,
+    "first_level": 3,
     "levels": [
       { /* data descriptor level 3, data reduced by a factor of 8 */ }
       /* ... */
