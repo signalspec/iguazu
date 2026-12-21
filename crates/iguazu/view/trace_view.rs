@@ -45,7 +45,10 @@ impl<'a> TraceView<'a> {
         // Round down to the next-lower power of two
         let min_width_level = min_width.ilog2() as u8;
 
-        let summary = self.summary.borrow();
+        // Clamp available summary to useful level range to avoid integer overflow below.
+        let summary = self.summary.borrow()
+            .at_least_level(1)
+            .limit_to_level(56);
         let min_summary_level = summary.first_level();
         let min_summary_skip = 1 << min_summary_level;
 
@@ -82,7 +85,7 @@ impl<'a> TraceView<'a> {
                 let width = 1u64 << level;
                 let end = (pos & !(width - 1)).saturating_add(width).min(scan_end);
 
-                if end > s_view.state().end / 2 * width {
+                if end > (s_view.state().end / 2).saturating_mul(width) {
                     // This summary isn't built yet
 
                     if level > min_width_level || (scan_end - pos) / 16 < width {
