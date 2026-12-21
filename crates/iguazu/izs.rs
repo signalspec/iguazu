@@ -214,6 +214,14 @@ impl IzsFile {
 
                 let index = shared.read_at(s.i_offset, s.i_size as usize).await?;
                 let block_index = BlockIndex::parse(&index, shared.file_size, shared.limits.max_block_bytes)?;
+
+                let end_last_block = s.block as u64 * block_index.len() as u64;
+                if s.end > end_last_block || s.end < end_last_block.saturating_sub(s.block as u64) {
+                    return Err(ImportError::InvalidFile(format!("end position {} does not match {} samples for {} blocks of {} samples",
+                        s.end, end_last_block, block_index.len(), s.block
+                    )));
+                }
+
                 let stream = IzsStream::new(shared, pool_inner, &s, block_index);
                 Ok(Arc::new(stream) as Arc<dyn Stream>)
             })
@@ -324,6 +332,10 @@ impl BlockIndex {
             offsets: Vec::new(),
             lengths: Vec::new(),
         }
+    }
+
+    pub fn len(&self) -> usize {
+        self.offsets.len()
     }
 
     pub fn get(&self, block_i: u64) -> Option<(u64, usize)> {
