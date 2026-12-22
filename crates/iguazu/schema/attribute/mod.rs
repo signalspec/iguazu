@@ -272,6 +272,13 @@ impl<'de> Deserialize<'de> for AttributeValue {
                 Ok(AttributeValue::Float(value))
             }
 
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(AttributeValue::Float(value as f64))
+            }
+
             fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
             where
                 E: serde::de::Error,
