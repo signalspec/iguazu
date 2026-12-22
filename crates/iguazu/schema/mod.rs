@@ -220,7 +220,7 @@ impl Field {
 
     pub fn r#enum(values: impl IntoIterator<Item = EcoString>) -> Self {
         let values: Vec<_> = values.into_iter().collect();
-        let bits = (usize::BITS - values.len().leading_zeros()).max(1) as u8;
+        let bits = (usize::BITS - values.len().saturating_sub(1).leading_zeros()).max(1) as u8;
         Self::new(FieldKind::Enum { tag: BitField::new(0, bits).unwrap(), values, variants: Default::default() })
     }
 
@@ -296,6 +296,26 @@ impl Field {
             _ => None,
         }
     }
+}
+
+#[test]
+fn enum_tag_width() {
+    fn width(n: usize) -> u8 {
+        match Field::r#enum((0..n).map(|i| eco_format!("v{i}"))).kind {
+            FieldKind::Enum { tag, .. } => tag.width(),
+            _ => panic!("unexpected field kind"),
+        }
+    }
+    assert_eq!(width(0), 1);
+    assert_eq!(width(1), 1);
+    assert_eq!(width(2), 1);
+    assert_eq!(width(3), 2);
+    assert_eq!(width(4), 2);
+    assert_eq!(width(5), 3);
+    assert_eq!(width(8), 3);
+    assert_eq!(width(9), 4);
+    assert_eq!(width(32), 5);
+    assert_eq!(width(33), 6);
 }
 
 impl<D, S> Entity<D, S> {
